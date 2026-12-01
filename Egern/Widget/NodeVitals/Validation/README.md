@@ -1,68 +1,99 @@
-# 节点体检：美国线路故障排查（待真机验收）
+# 节点体检：美国国家识别修复（隔离候选）
 
-## 当前结论
+## 当前状态
 
-**未通过用户美国节点验收，不作为可用成品交付。** 候选修复只保存在独立排查分支，不更新 main 或原有验证分支。原正式订阅和原验证订阅均未改动。
+国家字段问题已复现并修复，74个回归场景和2个真实响应回放对比通过。修复仅保存在 `nodevitals-us-ipv4-investigation-20261201`，未更新正式 `main` 或原 `nodevitals-validation-20261201` 分支，未完成用户设备验收。
 
-用户反馈：日本节点正常；美国节点显示“接口不可用 / 出口 IP 获取失败”。这些文字对应 main 的正式脚本，其 blob 为 `5df95dd123acfa93facf310074f7a6897b790016`。之前的25项测试加载的是独立验证脚本，不能据此认定截图中的正式脚本已修复。
+本分支包含两份候选：上级目录的 `NodeVitals.js` 保留正式版请求和评分流程，仅修复国家读取及去除旧策略覆盖；本目录的 `NodeVitals.js` 另有原先的并行 IPv4 核验和诊断改进。正式订阅仍引用 main，不会因为这个分支的改动自动获得补丁。
 
-## 已证实的问题及候选修改
+## 本次证据和原因
 
-- 正式脚本在首次 IPPure 之后才启动 IPv4 备用，又等待一次 IPPure 重试；慢路径各批请求预算合计40秒。候选同时启动 IPPure、ipify、icanhazip，不重复等待同一个主接口。
-- IPPure 可以 HTTP 200 返回 IPv6，并且没有评分字段。候选忽略此记录对 IPv4 的评分用途，保留由独立来源确认的 IPv4。
-- 两个有效响应不足时，候选有限次调用既有 `v4.api.ipinfo.io/ip`。已有出口冲突不按多数票覆盖。
-- 每个来源即时记录 build、HTTP状态、耗时、IP版本与失败原因。开始日志附 Egern 版本与脚本名称；最终日志记录真实评分来源。
-- 不读取任何历史策略环境变量，不传 `policy` / `policyDescriptor`，不选择节点。保持原三卡片布局、尺寸和样式，不显示 IPv6，不伪造100分。
-- 新请求调度预算24秒；通常最多三批请求预算8+6+8秒。脚本上限30秒。官方没有明确 HTTP timeout 是否涵盖正文读取的所有挂起情况，因此不声称独立24秒硬截止。
+用户更换节点后的截图已经显示出口 IPv4 `71.172.120.219`、纯度100、住宅、低风险，只有国家为“未知”。此前另一个节点的多个接口报 `HTTP error! status: 400, body: Error`，且 Safari 无法与 api.ipify.org 建立安全连接；那次连接故障不能直接用来解释新截图的国家缺失。
 
-## 已完成验证
+北京时间2026年12月1日约16:56，在执行环境中向四家服务查询这个指定 IPv4，均返回 HTTP 200：
+
+| 来源 | 实际国家字段 | 返回值 |
+| --- | --- | --- |
+| IPQuery | location.country_code / location.country | US / United States |
+| ipapi.is 匿名接口 | 顶层 country | United States |
+| IPinfo | country | US |
+| IPure.dev 已收录报告 | data.geo.country / countryName | US / United States |
+
+IPQuery、ipapi.is 和 IPinfo 同时返回 Verizon Business / AS701。完整保存的响应、URL、查询范围及回放结果见 [country-verification-20261201.json](./country-verification-20261201.json)。这是服务器查询指定 IP 的结果，没有经过用户的 Egern 节点。
+
+确认的代码遗漏：
+
+1. 正式逻辑只有评分或住宅属性缺失才请求 ipapi.is；国家单独缺失不会触发补查。
+2. 旧代码读取 `network.location.country_code`，漏掉 ipapi.is 当前匿名响应的顶层 `country`。
+3. 已接受的 IPure.dev 报告带有 `geo.country` 和 `geo.countryName`，旧代码未读取。
+4. 多个字段先用 `||` 选值再校验，`unknown`、空白等真值可能遮蔽后面的有效国家。
+
+这四条是可复现缺陷；没有本次手机的逐源日志，不能断言手机具体走中了哪一条。
+
+## 修复行为
+
+- 每个国家字段先校验、归一化，再按来源优先级采用；兼容两字母代码、完整英文名称、已有中文名称和常见别名。
+- 支持 ipapi.is 新的顶层 country 和旧嵌套字段；支持已接受报告的 geo.country / geo.countryName。
+- 主逻辑将“缺国家”作为独立补查条件。已有评分和属性时只补查地理，不额外请求 IPure.dev，也不让这次地理请求改变另外三张卡片的既有判断范围。
+- 跳过 unknown、N/A、N.A. 等无效占位值；保留正规 NA（Namibia）国家代码。
+- 国家来源独立记入日志。并行候选 build 为 `20261201-v4-country-2`，结果日志同时包含 countrySource 和 scoreSource。
+- 所有远程地理和评分数据仍须匹配本轮同一公网 IPv4；两版均不读取历史 env，不传 policy / policyDescriptor，继续由 Other 规则及手动选择决定路由。
+- 保留原三卡片布局和纯度计算。主逻辑原有报告接受条件未变；并行 Validation 仍拒绝超过24小时、stale、不适用或其他 IP 的报告。
+
+## 本次验证
 
 | 检查 | 结果 | 范围 |
 | --- | --- | --- |
-| 原有回归测试 | 25/25通过 | 模拟网络 |
-| 新增故障、诊断与调度测试 | 16/16通过 | 模拟网络，包括未完成主请求时探针已启动 |
-| 候选真实 HTTP 集成检查 | 6项行为断言通过；6次真实GET；10.972秒 | 执行环境网络，不是用户代理节点 |
-| 用户美国、日本线路切换 | 未执行 | 需要用户设备的实际运行记录 |
-| 完整功能验收 | **未通过** | 本次真实请求没有可用纯度分，且未验证用户美国节点 |
+| 既有回归 | 25/25通过 | 并行候选，模拟响应 |
+| 故障、调度及布局回归 | 16/16通过 | 并行候选，模拟响应 |
+| 国家专项回归 | 33/33通过 | 两份候选；包含真实 ipapi 响应回放 |
+| 补国家路径前后对比 | 通过 | 真实 ipapi 响应；主评分和出口探针为明确标注的模拟输入 |
+| 报告国家路径前后对比 | 通过 | 真实 IPure.dev 报告；其他来源为模拟输入 |
+| Egern/iOS 用户节点验收 | 未执行 | 不将服务器查询或本地测试等同于真机验收 |
 
-真实检查时间：北京时间2026年12月1日15:56:29起。
+两个对比均从修复前“未知”变为“美国”，纯度、属性、风险、IPv4 均保持原结果。国家专项另检查日本→美国→日本、国家缺失、错误 IP、旧报告拒绝、NA/N.A. 边界、无策略覆盖，以及 country-only 补查不改变分类。
 
-候选 `NodeVitals.js` SHA256：`9afbdef25d54608c0bc7524f58ad3c979ad9d9ba55f492a522c04391ff2d58b6`。
+实际测试输出：
 
-| 来源 | HTTP | 实际返回 |
-| --- | --- | --- |
-| IPPure | 200 | IPv6，缺少 fraudScore |
-| ipify | 200 | IPv4 |
-| icanhazip | 200 | 与 ipify 相同的 IPv4 |
-| IPQuery | 200 | 查询的同一个 IPv4；risk_score 为0 |
-| ipapi.is | 200 | 查询的同一个 IPv4 |
-| IPure.dev | 401 | invalid_api_key，未收录 IP 需要认证 |
+```text
+Passed 25 scenarios
+Targeted regressions: 16/16 passed (mock responses; no device acceptance claimed)
+Country regressions: 33/33 passed (fixtures and server-side response replay; not device acceptance)
+```
 
-最终面板保留 IPv4，纯度为 `--`、属性为“机房”、风险为“中”。没有将 IPQuery 的0风险值当成纯度100。完整报告见 [live-check-20261201.json](./live-check-20261201.json)。报告明确 `acceptancePassed:false`、`userProxyValidated:false`。
+本次源码 SHA256：
 
-本环境成功取得IPv4，不能证明用户美国节点对相同域名的连接成功；本环境返回IPv6，也不能证明用户美国节点一定返回IPv6。
+- 正式逻辑候选：`566fb5942ee23bf89d701f10171ed8e892bb48a1d6d9c1108a141bccc0a82416`
+- 并行验证候选：`81f43fd47e187c6569b37067115415c38ef823bf3eac466149284d1408c6ae7c`
 
-## 继续定位所需证据
+## 关于截图中的100分
 
-需要用户保持故障的美国节点，刷新一次原“节点体检”，提供这次运行的 `[NodeVitals]` 日志，重点是 IPPure、ipify-v4、IPinfo-v4、IPQuery 的错误行。现有截图不含 HTTP状态或异常原因，无法区分403/429、超时、IPv6以及实际分流差异。
+保存的 IPure.dev 报告确实包含 `risk.purity:100`、`usageType:residential` 和美国国家信息。该报告 checked_at 为北京时间2026年11月30日11:51:50，是已有报告，不能冒充本次手机的即时评分响应。
 
-若使用本候选做后续真机诊断，日志 build 必须为 `20261201-v4-diagnostics-1`；Egern连接记录须证实命中 Other 和用户手动选择的节点。美国→日本→美国应分别记录相同IPv4的数据来源及实际纯度值；任一关键条件未满足都不标为通过。
+截图本身不能确定手机采用 IPPure 的 fraudScore=0，还是 IPure.dev 的 purity=100。回归中用于复现 country-only 的 fraudScore=0 已明确标注为模拟输入。没有把 IPQuery 的 risk_score=0 换算成纯度100，也没有为缺失评分填默认值。
+
+并行 Validation 的24小时门槛仍会拒绝这份约29小时前的报告；本次没有为使100分显示而放宽门槛。
+
+## 历史网络检查（仅适用旧源码）
+
+[live-check-20261201.json](./live-check-20261201.json) 是北京时间2026年12月1日15:56起对旧 build `20261201-v4-diagnostics-1` 的检查，其源码 SHA256 为 `9afbdef25d54608c0bc7524f58ad3c979ad9d9ba55f492a522c04391ff2d58b6`。它不是本次新源码的真实网络验收记录。
+
+当时6次真实 GET 用时10.972秒，6项行为断言通过，但 IPPure 返回 IPv6且无评分，IPure.dev 返回401，最终无纯度分。报告正确保留 `acceptancePassed:false`、`userProxyValidated:false`。本环境网络结果不能证明用户节点的可达性。
 
 ## 复验命令
 
 ```sh
 node Egern/Widget/NodeVitals/Validation/test.mjs
 node Egern/Widget/NodeVitals/Validation/regression.mjs
-node Egern/Widget/NodeVitals/Validation/live-check.mjs
+node Egern/Widget/NodeVitals/Validation/country-regression.mjs
 ```
 
-最后一项会发起真实只读HTTP请求，但依然不会使用用户的Egern会话，也不模拟iOS运行时。
+以上均为离线模拟或已保存响应回放。以后若另行执行 `live-check.mjs`，应将报告写入新文件，保留源码哈希；它仍使用执行环境网络，不会模拟用户 Egern/iOS 会话。
 
 ## 官方依据
 
-- [Egern JavaScript API](https://egernapp.com/zh-CN/docs/javascript-api/)：`ctx.http.get`、`Response.text()`、HTTP timeout单位为毫秒；未公开每次请求的强制IPv4参数。
-- [Egern脚本配置](https://egernapp.com/zh-CN/docs/configuration/scriptings/)：generic timeout单位为秒。
-- [Egern规则](https://egernapp.com/zh-CN/docs/configuration/rules/)：自上而下首次命中。
-- [IPPure MyIP API](https://ippure.com/en/MyIP-Info-API)：查询调用者IP，未文档化任意目标IP参数或IPv4专用域名。
-- [IPPure FAQ](https://ippure.com/en/faq)：IPv6不计算风险评分。
-- [IPure.dev API](https://ipure.dev/en/docs/api)：已有报告可匿名读取，首次检测或刷新需要API key。
+- [ipapi.is Anonymous API](https://ipapi.is/free-tier.html)：2026年9月起匿名精简响应使用顶层完整国家名称 country。
+- [ipapi.is Changelog](https://ipapi.is/changelog.html)：匿名响应字段调整说明。
+- [IPQuery 字段](https://ipquery.io/developers/fields)：location.country_code / country，字段可能为空。
+- [IPure.dev OpenAPI](https://ipure.dev/openapi.json)：报告地理字段 geo.country / geo.countryName。
+- [Egern JavaScript API](https://egernapp.com/zh-CN/docs/javascript-api/)：ctx.http.get、Response.text()、lookupIP 及超时选项。

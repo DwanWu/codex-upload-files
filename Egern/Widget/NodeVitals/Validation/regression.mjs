@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 // diagnostics. These fixtures do not substitute for an Egern device test.
 const source = await readFile(new URL('./NodeVitals.js', import.meta.url), 'utf8');
 const widget = (await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'))).default;
-const BUILD = '20261201-v4-diagnostics-1';
+const BUILD = '20261201-v4-country-2';
 const IP = '8.8.4.4';
 const OTHER_IP = '1.0.0.1';
 const IP6 = '2001:db8::1';

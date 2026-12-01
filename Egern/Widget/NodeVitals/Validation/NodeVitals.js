@@ -47,7 +47,7 @@ export default async function (ctx) {
     return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
   };
   // 不读取任何历史策略组环境变量。由 Other 规则及用户手动选中的节点决定分流。
-  const BUILD = '20261201-v4-diagnostics-1';
+  const BUILD = '20261201-v4-country-2';
   const started = Date.now(), deadline = started + 24000;
   const failures = [], notes = [];
   const object = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -119,9 +119,111 @@ export default async function (ctx) {
     DK:'丹麦', IT:'意大利', ES:'西班牙', PT:'葡萄牙', PL:'波兰', IE:'爱尔兰', AE:'阿联酋',
     TR:'土耳其', BR:'巴西', MX:'墨西哥', AR:'阿根廷', CL:'智利', ZA:'南非', IL:'以色列'
   };
+
+  // 静态 ISO 3166-1 国家表：运行时不依赖 Intl，也不接受未知占位值。
+  const COUNTRY_NAMES = {
+    AD:"Andorra", AE:"United Arab Emirates", AF:"Afghanistan", AG:"Antigua & Barbuda",
+    AI:"Anguilla", AL:"Albania", AM:"Armenia", AO:"Angola",
+    AQ:"Antarctica", AR:"Argentina", AS:"American Samoa", AT:"Austria",
+    AU:"Australia", AW:"Aruba", AX:"Åland Islands", AZ:"Azerbaijan",
+    BA:"Bosnia & Herzegovina", BB:"Barbados", BD:"Bangladesh", BE:"Belgium",
+    BF:"Burkina Faso", BG:"Bulgaria", BH:"Bahrain", BI:"Burundi",
+    BJ:"Benin", BL:"St. Barthélemy", BM:"Bermuda", BN:"Brunei",
+    BO:"Bolivia", BQ:"Caribbean Netherlands", BR:"Brazil", BS:"Bahamas",
+    BT:"Bhutan", BV:"Bouvet Island", BW:"Botswana", BY:"Belarus",
+    BZ:"Belize", CA:"Canada", CC:"Cocos (Keeling) Islands", CD:"Congo - Kinshasa",
+    CF:"Central African Republic", CG:"Congo - Brazzaville", CH:"Switzerland", CI:"Côte d’Ivoire",
+    CK:"Cook Islands", CL:"Chile", CM:"Cameroon", CN:"China",
+    CO:"Colombia", CR:"Costa Rica", CU:"Cuba", CV:"Cape Verde",
+    CW:"Curaçao", CX:"Christmas Island", CY:"Cyprus", CZ:"Czechia",
+    DE:"Germany", DJ:"Djibouti", DK:"Denmark", DM:"Dominica",
+    DO:"Dominican Republic", DZ:"Algeria", EC:"Ecuador", EE:"Estonia",
+    EG:"Egypt", EH:"Western Sahara", ER:"Eritrea", ES:"Spain",
+    ET:"Ethiopia", FI:"Finland", FJ:"Fiji", FK:"Falkland Islands",
+    FM:"Micronesia", FO:"Faroe Islands", FR:"France", GA:"Gabon",
+    GB:"United Kingdom", GD:"Grenada", GE:"Georgia", GF:"French Guiana",
+    GG:"Guernsey", GH:"Ghana", GI:"Gibraltar", GL:"Greenland",
+    GM:"Gambia", GN:"Guinea", GP:"Guadeloupe", GQ:"Equatorial Guinea",
+    GR:"Greece", GS:"South Georgia & South Sandwich Islands", GT:"Guatemala", GU:"Guam",
+    GW:"Guinea-Bissau", GY:"Guyana", HK:"Hong Kong SAR China", HM:"Heard & McDonald Islands",
+    HN:"Honduras", HR:"Croatia", HT:"Haiti", HU:"Hungary",
+    ID:"Indonesia", IE:"Ireland", IL:"Israel", IM:"Isle of Man",
+    IN:"India", IO:"British Indian Ocean Territory", IQ:"Iraq", IR:"Iran",
+    IS:"Iceland", IT:"Italy", JE:"Jersey", JM:"Jamaica",
+    JO:"Jordan", JP:"Japan", KE:"Kenya", KG:"Kyrgyzstan",
+    KH:"Cambodia", KI:"Kiribati", KM:"Comoros", KN:"St. Kitts & Nevis",
+    KP:"North Korea", KR:"South Korea", KW:"Kuwait", KY:"Cayman Islands",
+    KZ:"Kazakhstan", LA:"Laos", LB:"Lebanon", LC:"St. Lucia",
+    LI:"Liechtenstein", LK:"Sri Lanka", LR:"Liberia", LS:"Lesotho",
+    LT:"Lithuania", LU:"Luxembourg", LV:"Latvia", LY:"Libya",
+    MA:"Morocco", MC:"Monaco", MD:"Moldova", ME:"Montenegro",
+    MF:"St. Martin", MG:"Madagascar", MH:"Marshall Islands", MK:"North Macedonia",
+    ML:"Mali", MM:"Myanmar (Burma)", MN:"Mongolia", MO:"Macao SAR China",
+    MP:"Northern Mariana Islands", MQ:"Martinique", MR:"Mauritania", MS:"Montserrat",
+    MT:"Malta", MU:"Mauritius", MV:"Maldives", MW:"Malawi",
+    MX:"Mexico", MY:"Malaysia", MZ:"Mozambique", NA:"Namibia",
+    NC:"New Caledonia", NE:"Niger", NF:"Norfolk Island", NG:"Nigeria",
+    NI:"Nicaragua", NL:"Netherlands", NO:"Norway", NP:"Nepal",
+    NR:"Nauru", NU:"Niue", NZ:"New Zealand", OM:"Oman",
+    PA:"Panama", PE:"Peru", PF:"French Polynesia", PG:"Papua New Guinea",
+    PH:"Philippines", PK:"Pakistan", PL:"Poland", PM:"St. Pierre & Miquelon",
+    PN:"Pitcairn Islands", PR:"Puerto Rico", PS:"Palestinian Territories", PT:"Portugal",
+    PW:"Palau", PY:"Paraguay", QA:"Qatar", RE:"Réunion",
+    RO:"Romania", RS:"Serbia", RU:"Russia", RW:"Rwanda",
+    SA:"Saudi Arabia", SB:"Solomon Islands", SC:"Seychelles", SD:"Sudan",
+    SE:"Sweden", SG:"Singapore", SH:"St. Helena", SI:"Slovenia",
+    SJ:"Svalbard & Jan Mayen", SK:"Slovakia", SL:"Sierra Leone", SM:"San Marino",
+    SN:"Senegal", SO:"Somalia", SR:"Suriname", SS:"South Sudan",
+    ST:"São Tomé & Príncipe", SV:"El Salvador", SX:"Sint Maarten", SY:"Syria",
+    SZ:"Eswatini", TC:"Turks & Caicos Islands", TD:"Chad", TF:"French Southern Territories",
+    TG:"Togo", TH:"Thailand", TJ:"Tajikistan", TK:"Tokelau",
+    TL:"Timor-Leste", TM:"Turkmenistan", TN:"Tunisia", TO:"Tonga",
+    TR:"Türkiye", TT:"Trinidad & Tobago", TV:"Tuvalu", TW:"Taiwan",
+    TZ:"Tanzania", UA:"Ukraine", UG:"Uganda", UM:"U.S. Outlying Islands",
+    US:"United States", UY:"Uruguay", UZ:"Uzbekistan", VA:"Vatican City",
+    VC:"St. Vincent & Grenadines", VE:"Venezuela", VG:"British Virgin Islands", VI:"U.S. Virgin Islands",
+    VN:"Vietnam", VU:"Vanuatu", WF:"Wallis & Futuna", WS:"Samoa",
+    YE:"Yemen", YT:"Mayotte", ZA:"South Africa", ZM:"Zambia",
+    ZW:"Zimbabwe"
+  };
+  const countryKey = value => {
+    const key = clean(value).toLowerCase();
+    // N.A. 是缺失占位值；正规 NA 仍是 Namibia 的国家代码。
+    return /^n\s*[./]\s*a\.?$/.test(key) ? '' : key.replace(/\./g, '');
+  };
+  const countryAliases = Object.create(null);
+  for (const code of Object.keys(COUNTRY_NAMES)) {
+    for (const value of [code, COUNTRY_NAMES[code], COUNTRY_ZH[code]]) {
+      const key = countryKey(value);
+      if (key) countryAliases[key] = code;
+    }
+  }
+  for (const [alias, code] of Object.entries({
+    USA:'US', 'United States of America':'US', UK:'GB', 'Great Britain':'GB',
+    'Republic of Korea':'KR', 'Korea, Republic of':'KR', 'South Korea':'KR',
+    'Russian Federation':'RU', 'Viet Nam':'VN', 'Macao':'MO', Macau:'MO',
+    'Hong Kong':'HK', 'Czech Republic':'CZ', Turkey:'TR'
+  })) countryAliases[countryKey(alias)] = code;
+  const countryOf = (pure = {}, query = {}, network = {}, report = {}, local = {}) => {
+    // 每个字段先归一化再选择，防止 "unknown" 等真值阻断后续有效来源。
+    const candidates = [
+      ['IPPure', pure.countryCode, pure.country],
+      ['IPQuery', query.location?.country_code, query.location?.countryCode, query.location?.country],
+      ['ipapi.is', network.location?.country_code, network.cc, network.location?.country, network.country],
+      ['IPure.dev', report.geo?.country, report.geo?.countryName],
+      ['local GeoIP', local.country]
+    ];
+    for (const [source, ...values] of candidates) {
+      for (const value of values) {
+        const code = countryAliases[countryKey(value)];
+        if (code) return {code, name: COUNTRY_ZH[code] || COUNTRY_NAMES[code], source};
+      }
+    }
+    return {code: '', name: '未知', source: 'unavailable'};
+  };
   const internalIP = ipv4(ctx.device?.ipv4?.address) || '未连接';
   // 至少两个来源确认同一 IPv4、拒绝混用。
-  let exitIP='', country='出口待核验',property='未知',riskLevel='未知',purity=null,verified=false,scoreSource='无';
+  let exitIP='', country='出口待核验',property='未知',riskLevel='未知',purity=null,verified=false,scoreSource='无',countrySource='unavailable';
   {
     const [p,ipify,haz]=await Promise.all([
       get('IPPure','https://my.ippure.com/v1/info'),
@@ -158,9 +260,9 @@ export default async function (ctx) {
         notes.push('IPure.dev: rejected report (IP, age, stale or applicability)');
       }
       let geo={};try{if(typeof ctx.lookupIP==='function')geo=ctx.lookupIP(exitIP)||{};}catch(_){}
-      const cc=clean(pure.countryCode||(publicIPv4(q.ip)===exitIP?q.location?.country_code:'')||net.location?.country_code||geo.country).toUpperCase();
+      const countryInfo=countryOf(pure,publicIPv4(q.ip)===exitIP?q:{},net,report,geo);
       {
-        country=COUNTRY_ZH[cc]||(cc.length===2?cc:'未知');verified=true;
+        country=countryInfo.name;countrySource=countryInfo.source;verified=true;
         const altScore=score(report.risk?.purity);
         if(fraud!==null){purity=Math.round(100-fraud);scoreSource='IPPure';}
         else if(altScore!==null){purity=Math.round(altScore);scoreSource='IPure.dev（24小时内报告）';}
@@ -180,7 +282,7 @@ export default async function (ctx) {
       }
     }
   }
-  log({event:'result',routing:'rules',elapsedMs:Date.now()-started,notes,failures,verified,exitIP,country,scoreSource,purity});
+  log({event:'result',routing:'rules',elapsedMs:Date.now()-started,notes,failures,verified,exitIP,country,countrySource,scoreSource,purity});
   const purityColor = purity === null ? C.muted : purity >= 90 ? C.green : purity >= 80 ? C.pink : C.red;
   const propertyColor = property === '住宅' ? C.green : property === '机房' ? C.red : property === '非住宅' || property === '冲突' ? C.pink : C.muted;
   const riskColor = riskLevel === '高' ? C.red : riskLevel === '中' ? C.pink : riskLevel === '低' ? C.green : C.muted;
