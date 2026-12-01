@@ -16,23 +16,23 @@ const checks=async(V,assert)=>{
  if(u.includes("ipure.dev"))return response(o.alt||{},o.astatus||200);
  throw Error("unexpected endpoint");};
  let passed=0;
- async function run(name,fn,need,avoid=[],env={NODE_VITALS_POLICY:"实际组"},family="systemMedium"){
+ async function run(name,fn,need,avoid=[],env={},family="systemMedium"){
  const calls=[],w=await V({env,widgetFamily:family,device:{ipv4:{address:"192.168.1.2"}},http:{get:async(u,o)=>{calls.push({u,o});return fn(u,o)}}});
  const values=[];function visit(n){if(n.type==="text")values.push(n.text);for(const c of n.children||[])visit(c)}visit(w);
  for(const v of need)assert.ok(values.includes(v),name+" missing "+v);
  for(const v of avoid)assert.ok(!values.includes(v),name+" unexpected "+v);
  assert.ok(!values.some(v=>v.includes("备用")||v.includes("参考")),name+" label");
- assert.ok(calls.every(c=>c.o.policy===env.NODE_VITALS_POLICY),name+" policy");
+ assert.ok(calls.every(c=>!Object.hasOwn(c.o,"policy")&&!Object.hasOwn(c.o,"policyDescriptor")),name+" must use rule routing");
  assert.ok(calls.every(c=>!c.u.includes("api64")),name+" IPv4");
  passed++;return calls;}
  for(const f of ["systemSmall","systemMedium","systemLarge"])await run("primary "+f,fixture(),["88","住宅","低","美国",ip],["100"],{NODE_VITALS_POLICY:"实际组"},f);
- assert.equal((await run("unset",fixture(),["配置策略组","未核验","--"],[ip],{})).length,0);
- assert.equal((await run("direct rejected",fixture(),["配置策略组","未核验","--"],[ip],{NODE_VITALS_POLICY:"DIRECT"})).length,0);
- await run("wrong group",()=>{throw Error("invalid policy")},["出口待核验","未核验","--"],[ip,"低"]);
+ await run("no settings required",fixture(),["美国","88",ip],[],{});
+ await run("ignore stale DIRECT override",fixture(),["美国","88",ip],[],{NODE_VITALS_POLICY:"DIRECT"});
+ await run("network unavailable",()=>{throw Error("network unavailable")},["出口待核验","未核验","--"],[ip,"低"]);
  await run("mixed route",fixture({haz:other}),["出口不一致","未核验","--"],[ip,"88","住宅"]);
  await run("single response",fixture({ipify:"",haz:""}),["出口待核验","未核验","--"],[ip,"88"]);
- await run("expected mismatch",fixture(),["地区不符","未核验","--"],[ip,"88","低"],{NODE_VITALS_POLICY:"实际组",NODE_VITALS_COUNTRY:"JP"});
- await run("expected match",fixture(),["美国","88",ip],[],{NODE_VITALS_POLICY:"实际组",NODE_VITALS_COUNTRY:"US"});
+ await run("ignore stale policy and country",fixture(),["美国","88",ip],[],{NODE_VITALS_POLICY:"Other",NODE_VITALS_COUNTRY:"JP"});
+ await run("ignore stale policyDescriptor",fixture(),["美国","88",ip],[],{policyDescriptor:"DIRECT",POLICY:"Other"});
  await run("primary unavailable",fixture({p:{},pstatus:503}),["美国",ip,"--","未知","低"],["100","住宅"]);
  await run("zero not purity",fixture({p:{},q:q(ip,0,true)}),["美国","机房","中","--"],["100","低"]);
  await run("valid zero fraud",fixture({p:{...P,fraudScore:0}}),["100","住宅","低",ip]);

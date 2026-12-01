@@ -1,7 +1,7 @@
 /**
  * 节点体检 - NodePulse v2.0（修复版）
  * 保留原版布局；仅接受公网 IPv4，禁止伪造评分，按同一 IP 匹配数据。
- * 独立验证版：显式策略、双源IPv4核验、同IP数据、无伪评分。
+ * 独立验证版：不传 policy / policyDescriptor，使用配置分流；双源 IPv4 核验。
  */
 export default async function (ctx) {
   const family = String(ctx.widgetFamily || 'systemMedium').toLowerCase();
@@ -46,14 +46,11 @@ export default async function (ctx) {
     const n = Number(value);
     return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
   };
-  const policy = typeof ctx.env?.NODE_VITALS_POLICY === 'string' ? ctx.env.NODE_VITALS_POLICY.trim() : '';
-  const configured = !!policy && !['DIRECT','REJECT'].includes(policy.toUpperCase());
-  const expected = clean(ctx.env?.NODE_VITALS_COUNTRY).toUpperCase();
+  // 不读取任何历史策略组环境变量。由 Other 规则及用户手动选中的节点决定分流。
   const failures=[], notes=[];
   const get=async(name,url,format='json')=>{
-    if(!configured)return {};
     try{
-      const resp=await ctx.http.get(url,{policy,timeout:9000,redirect:'follow',headers:{'User-Agent':'Mozilla/5.0','Accept':format==='text'?'text/plain':'application/json','Cache-Control':'no-cache'}});
+      const resp=await ctx.http.get(url,{timeout:9000,redirect:'follow',headers:{'User-Agent':'Mozilla/5.0','Accept':format==='text'?'text/plain':'application/json','Cache-Control':'no-cache'}});
       if(resp.status!==200)throw Error('HTTP '+resp.status);
       const body=await resp.text();
       const data=format==='text'?{ip:clean(body)}:JSON.parse(body);
@@ -71,9 +68,9 @@ export default async function (ctx) {
     TR:'土耳其', BR:'巴西', MX:'墨西哥', AR:'阿根廷', CL:'智利', ZA:'南非', IL:'以色列'
   };
   const internalIP = ipv4(ctx.device?.ipv4?.address) || '未连接';
-  // 独立验证模块：显式策略、至少两个来源确认同一 IPv4、拒绝混用。
-  let exitIP='', country='配置策略组',property='未知',riskLevel='未知',purity=null,verified=false,scoreSource='无';
-  if(configured){
+  // 至少两个来源确认同一 IPv4、拒绝混用。
+  let exitIP='', country='出口待核验',property='未知',riskLevel='未知',purity=null,verified=false,scoreSource='无';
+  {
     const [p,ipify,haz]=await Promise.all([
       get('IPPure','https://my.ippure.com/v1/info'),
       get('ipify','https://api.ipify.org?format=json'),
@@ -98,8 +95,7 @@ export default async function (ctx) {
       const report=d&&publicIPv4(d.ip)===exitIP&&!alt.error&&d.stale===false&&alt.stale!==true&&fresh&&d.scenarioApplicable===true?d:{};
       let geo={};try{if(typeof ctx.lookupIP==='function')geo=ctx.lookupIP(exitIP)||{};}catch(_){}
       const cc=clean(pure.countryCode||(publicIPv4(q.ip)===exitIP?q.location?.country_code:'')||net.location?.country_code||geo.country).toUpperCase();
-      if(expected&&(!/^[A-Z]{2}$/.test(expected)||cc!==expected)){country='地区不符';exitIP='';}
-      else{
+      {
         country=COUNTRY_ZH[cc]||(cc.length===2?cc:'未知');verified=true;
         const altScore=score(report.risk?.purity);
         if(fraud!==null){purity=Math.round(100-fraud);scoreSource='IPPure';}
@@ -120,7 +116,7 @@ export default async function (ctx) {
       }
     }
   }
-  console.log('[NodeVitals validation] '+JSON.stringify({configured,notes,failures,verified,country,scoreSource}));
+  console.log('[NodeVitals validation] '+JSON.stringify({routing:'rules',notes,failures,verified,country,scoreSource}));
   const purityColor = purity === null ? C.muted : purity >= 90 ? C.green : purity >= 80 ? C.pink : C.red;
   const propertyColor = property === '住宅' ? C.green : property === '机房' ? C.red : property === '非住宅' || property === '冲突' ? C.pink : C.muted;
   const riskColor = riskLevel === '高' ? C.red : riskLevel === '中' ? C.pink : riskLevel === '低' ? C.green : C.muted;

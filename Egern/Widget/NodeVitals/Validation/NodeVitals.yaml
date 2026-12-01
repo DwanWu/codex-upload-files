@@ -1,16 +1,9 @@
 name: "节点体检·验证"
-description: "独立验证模块，不替换现行订阅；需设置真实代理策略组。"
-env_schema:
-  NODE_VITALS_POLICY:
-    name: "检测策略组"
-    description: "填写 Egern 内真实的代理策略组完整名称，不是规则集合名称。"
-  NODE_VITALS_COUNTRY:
-    name: "预期国家代码（验证用，可留空）"
-    description: "例如 US、JP；留空则不限制国家。"
+description: "独立验证模块；所有检测域名归入 Other，使用现有规则分流，不绑定任何策略。"
 scriptings:
   - generic:
       name: "节点体检验证"
-      script_url: https://raw.githubusercontent.com/DwanWu/codex-upload-files/nodevitals-validation-20261201/Egern/Widget/NodeVitals/Validation/NodeVitals.js
+      script_url: https://raw.githubusercontent.com/DwanWu/codex-upload-files/nodevitals-validation-20261201/Egern/Widget/NodeVitals/Validation/NodeVitals.js?rev=20261201-other
       timeout: 30
       update_interval: 1800
 widgets:
