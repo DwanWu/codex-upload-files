@@ -226,10 +226,17 @@
       "blackforestlabs.ai"
     ],
     "domain_set": [
-      "fbcdn-a.akamaihd.net",
-      "default.exp-tas.com",
+      "api.ipapi.is",
+      "api.ipify.org",
+      "api.ipquery.io",
       "browser-intake-us5-datadoghq.com",
-      "http-intake.logs.us5.datadoghq.com"
+      "default.exp-tas.com",
+      "fbcdn-a.akamaihd.net",
+      "http-intake.logs.us5.datadoghq.com",
+      "ipure.dev",
+      "ipv4.icanhazip.com",
+      "my.ippure.com",
+      "v4.api.ipinfo.io"
     ]
   },
   "cnDomains": [
@@ -364,7 +371,13 @@
       "http-intake.logs.us5.datadoghq.com",
       "browser-intake-us5-datadoghq.com",
       "my.ippure.com",
-      "api64.ipify.org"
+      "api64.ipify.org",
+      "api.ipapi.is",
+      "api.ipify.org",
+      "api.ipquery.io",
+      "ipure.dev",
+      "ipv4.icanhazip.com",
+      "v4.api.ipinfo.io"
     ],
     "chatgpt": [
       "chatgpt.com",
