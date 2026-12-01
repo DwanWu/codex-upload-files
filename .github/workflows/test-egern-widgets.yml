@@ -8,6 +8,7 @@ on:
       - 'Egern/Widget/NodeVitals/**'
       - 'scripts/test_egern_widgets.mjs'
       - 'scripts/test_nodevitals_country.mjs'
+      - 'scripts/test_nodevitals_timeout.mjs'
       - '.github/workflows/test-egern-widgets.yml'
   workflow_dispatch:
 permissions:
@@ -24,3 +25,4 @@ jobs:
           package-manager-cache: false
       - run: node scripts/test_egern_widgets.mjs
       - run: node scripts/test_nodevitals_country.mjs
+      - run: node scripts/test_nodevitals_timeout.mjs

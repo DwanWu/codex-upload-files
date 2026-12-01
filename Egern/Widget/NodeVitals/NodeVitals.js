@@ -2,10 +2,10 @@
  * 节点体检 - NodePulse v2.0（修复版）
  * 保留原版布局；仅接受公网 IPv4，禁止伪造评分，按同一 IP 匹配数据。
  * 国家字段兼容修复；按 Other 规则及手动选择分流，不读取历史策略环境变量。
- * 发布修订：20261201-country-fix-1。
+ * 发布修订：20261201-slow-line-1。
  */
 export default async function (ctx) {
-  console.log('[NodeVitals] build: 20261201-country-fix-1, routing: rules');
+  console.log('[NodeVitals] build: 20261201-slow-line-1, routing: rules');
   const family = String(ctx.widgetFamily || 'systemMedium').toLowerCase();
   const isSmall = family.includes('small');
   const isLarge = family.includes('large');
@@ -48,21 +48,37 @@ export default async function (ctx) {
     const n = Number(value);
     return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
   };
+  // 允许约30秒的慢响应；模块整体超时为180秒，覆盖最多四批请求。
+  const REQUEST_TIMEOUT_MS = 40000;
   const failures = [];
   let conflict = false;
   const get = async (name, url, format = 'json') => {
+    const began = Date.now();
+    let stage = 'request', httpStatus = null;
+    const requestLog = detail => console.log('[NodeVitals] request: ' + JSON.stringify({
+      source: name, status: httpStatus, stage, elapsedMs: Date.now() - began,
+      timeoutMs: REQUEST_TIMEOUT_MS, ...detail
+    }));
     try {
-      const opts = {headers: {'User-Agent': 'Mozilla/5.0', 'Accept': format === 'text' ? 'text/plain' : 'application/json,text/plain,*/*'}, timeout: name.startsWith('IPPure') ? 12000 : 8000};
+      const opts = {headers: {'User-Agent': 'Mozilla/5.0', 'Accept': format === 'text' ? 'text/plain' : 'application/json,text/plain,*/*'}, timeout: REQUEST_TIMEOUT_MS};
       const resp = await ctx.http.get(url, opts);
+      httpStatus = typeof resp.status === 'number' ? resp.status : null;
+      stage = 'status';
       if (typeof resp.status === 'number' && (resp.status < 200 || resp.status >= 300)) throw new Error(`HTTP ${resp.status}`);
+      stage = 'body';
       const body = await resp.text();
+      stage = 'parse';
       const data = format === 'text' ? {ip: clean(body)} : JSON.parse(body);
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('无效响应');
+      stage = 'complete';
+      requestLog({outcome: 'ok'});
       return data;
     } catch (e) {
       const msg = String(e?.message || e);
       failures.push({name, msg});
-      console.log(`[NodeVitals] ${name}: ${msg}`);
+      const outcome = httpStatus !== null && (httpStatus < 200 || httpStatus >= 300) ? 'http_error' :
+        /timeout|timed out|超时/i.test(msg) ? 'timeout' : stage === 'parse' ? 'invalid_response' : 'request_error';
+      requestLog({outcome, error: msg});
       return {};
     }
   };
