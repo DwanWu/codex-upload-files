@@ -1,0 +1,334 @@
+{
+  "schemaVersion": "nodevitals-live-check-v1",
+  "environment": "execution_environment_not_user_proxy",
+  "scope": "Real HTTP integration through this execution environment; not iOS/Egern or user-node acceptance.",
+  "transport": "Node.js native fetch with unchanged execution-environment networking",
+  "environmentProxyVariablesPresent": true,
+  "startedAt": "2026-12-01T07:56:29.720Z",
+  "completedAt": "2026-12-01T07:56:40.692Z",
+  "durationMs": 10972,
+  "nodeVersion": "v24.22.3",
+  "scriptPath": "Egern/Widget/NodeVitals/Validation/NodeVitals.js",
+  "sourceSha256": "9afbdef25d54608c0bc7524f58ad3c979ad9d9ba55f492a522c04391ff2d58b6",
+  "checks": {
+    "scriptReturnedWidget": true,
+    "sourceHasNoPolicyOverridePattern": true,
+    "requestsHaveNoPolicyOverride": true,
+    "requestsUseDocumentedHosts": true,
+    "displayedExitIsIPv4OrUnavailable": true,
+    "displayedPurityHasMatchingCurrentIPv4Evidence": true
+  },
+  "outcome": "exit_verified_score_unavailable_in_execution_environment",
+  "userNodeAcceptance": "not_tested",
+  "sourcePolicyPatterns": [],
+  "policyViolations": [],
+  "requests": [
+    {
+      "number": 1,
+      "url": "https://my.ippure.com/v1/info",
+      "startedAt": "2026-12-01T07:56:29.726Z",
+      "timeoutMs": 8000,
+      "status": 200,
+      "durationMs": 5880,
+      "finalUrl": "https://my.ippure.com/v1/info",
+      "contentType": "application/json",
+      "bodySha256": "296e7be7f47ffb582c880f61aa9222d0ba1327cdfc1852c4454c7124014de9c8",
+      "bodyBytes": 384,
+      "ip": "2a13:9500:1e4:11a::5e0:42",
+      "ipVersion": 6,
+      "countryCode": "US",
+      "scoreFields": {
+        "fraudScorePresent": false,
+        "fraudScore": null,
+        "riskScorePresent": false,
+        "riskScore": null,
+        "purityPresent": false,
+        "purity": null
+      },
+      "attributeFields": {
+        "isResidential": null,
+        "isDataCenter": null,
+        "isDatacenter": null,
+        "companyType": null,
+        "usageType": null
+      },
+      "report": {
+        "checkedAt": null,
+        "stale": null,
+        "scenarioApplicable": null
+      },
+      "apiError": null
+    },
+    {
+      "number": 2,
+      "url": "https://api.ipify.org/?format=json",
+      "startedAt": "2026-12-01T07:56:29.740Z",
+      "timeoutMs": 8000,
+      "status": 200,
+      "durationMs": 4422,
+      "finalUrl": "https://api.ipify.org/?format=json",
+      "contentType": "application/json",
+      "bodySha256": "522d51706210a40aae9a7d4f29e22ebb637f913519674c22d94c6f8348f05249",
+      "bodyBytes": 21,
+      "ip": "90.96.180.59",
+      "ipVersion": 4,
+      "countryCode": null,
+      "scoreFields": {
+        "fraudScorePresent": false,
+        "fraudScore": null,
+        "riskScorePresent": false,
+        "riskScore": null,
+        "purityPresent": false,
+        "purity": null
+      },
+      "attributeFields": {
+        "isResidential": null,
+        "isDataCenter": null,
+        "isDatacenter": null,
+        "companyType": null,
+        "usageType": null
+      },
+      "report": {
+        "checkedAt": null,
+        "stale": null,
+        "scenarioApplicable": null
+      },
+      "apiError": null
+    },
+    {
+      "number": 3,
+      "url": "https://ipv4.icanhazip.com/",
+      "startedAt": "2026-12-01T07:56:29.742Z",
+      "timeoutMs": 8000,
+      "status": 200,
+      "durationMs": 4469,
+      "finalUrl": "https://ipv4.icanhazip.com/",
+      "contentType": "text/plain",
+      "bodySha256": "7ce3fdaf306a7fe543c913e869aeec6a5678b1ae8131ac312af8a570415b21b8",
+      "bodyBytes": 13,
+      "ip": "90.96.180.59",
+      "ipVersion": 4,
+      "countryCode": null,
+      "scoreFields": {
+        "fraudScorePresent": false,
+        "fraudScore": null,
+        "riskScorePresent": false,
+        "riskScore": null,
+        "purityPresent": false,
+        "purity": null
+      },
+      "attributeFields": {
+        "isResidential": null,
+        "isDataCenter": null,
+        "isDatacenter": null,
+        "companyType": null,
+        "usageType": null
+      },
+      "report": {
+        "checkedAt": null,
+        "stale": null,
+        "scenarioApplicable": null
+      },
+      "apiError": null
+    },
+    {
+      "number": 4,
+      "url": "https://api.ipquery.io/90.96.180.59?format=json",
+      "startedAt": "2026-12-01T07:56:35.606Z",
+      "timeoutMs": 8000,
+      "status": 200,
+      "durationMs": 4342,
+      "finalUrl": "https://api.ipquery.io/90.96.180.59?format=json",
+      "contentType": "application/json",
+      "bodySha256": "ef319581b8911aad9c001bba2c1b2b7a062fbf46c73207253564ba81d0f3aeb3",
+      "bodyBytes": 426,
+      "ip": "90.96.180.59",
+      "ipVersion": 4,
+      "countryCode": "TW",
+      "scoreFields": {
+        "fraudScorePresent": false,
+        "fraudScore": null,
+        "riskScorePresent": true,
+        "riskScore": 0,
+        "purityPresent": false,
+        "purity": null
+      },
+      "attributeFields": {
+        "isResidential": null,
+        "isDataCenter": null,
+        "isDatacenter": true,
+        "companyType": null,
+        "usageType": null
+      },
+      "report": {
+        "checkedAt": null,
+        "stale": null,
+        "scenarioApplicable": null
+      },
+      "apiError": null
+    },
+    {
+      "number": 5,
+      "url": "https://api.ipapi.is/?q=90.96.180.59",
+      "startedAt": "2026-12-01T07:56:35.607Z",
+      "timeoutMs": 8000,
+      "status": 200,
+      "durationMs": 4056,
+      "finalUrl": "https://api.ipapi.is/?q=90.96.180.59",
+      "contentType": "application/json; charset=utf-8",
+      "bodySha256": "699a467b9e757a2d63e018e71138f9fa348773e734a5d2f1df94395ebbd4f98e",
+      "bodyBytes": 333,
+      "ip": "90.96.180.59",
+      "ipVersion": 4,
+      "countryCode": null,
+      "scoreFields": {
+        "fraudScorePresent": false,
+        "fraudScore": null,
+        "riskScorePresent": false,
+        "riskScore": null,
+        "purityPresent": false,
+        "purity": null
+      },
+      "attributeFields": {
+        "isResidential": null,
+        "isDataCenter": null,
+        "isDatacenter": null,
+        "companyType": null,
+        "usageType": null
+      },
+      "report": {
+        "checkedAt": null,
+        "stale": null,
+        "scenarioApplicable": null
+      },
+      "apiError": null
+    },
+    {
+      "number": 6,
+      "url": "https://ipure.dev/api/v1/ip/90.96.180.59",
+      "startedAt": "2026-12-01T07:56:35.608Z",
+      "timeoutMs": 8000,
+      "status": 401,
+      "durationMs": 5082,
+      "finalUrl": "https://ipure.dev/api/v1/ip/90.96.180.59",
+      "contentType": "application/json",
+      "bodySha256": "bbd2aa9449d78c37de793e06d34d9c00b78d07986460ec79f380d1b21e5f9aab",
+      "bodyBytes": 455,
+      "ip": null,
+      "ipVersion": null,
+      "countryCode": null,
+      "scoreFields": {
+        "fraudScorePresent": false,
+        "fraudScore": null,
+        "riskScorePresent": false,
+        "riskScore": null,
+        "purityPresent": false,
+        "purity": null
+      },
+      "attributeFields": {
+        "isResidential": null,
+        "isDataCenter": null,
+        "isDatacenter": null,
+        "companyType": null,
+        "usageType": null
+      },
+      "report": {
+        "checkedAt": null,
+        "stale": null,
+        "scenarioApplicable": null
+      },
+      "apiError": {
+        "code": "invalid_api_key",
+        "message": "未收录 IP 的程序化检测需要有效 API Key",
+        "hint": "普通用户请打开 reportUrl，在网页完成 Turnstile 检测；程序或 Agent 请配置 IPURE_API_KEY。已收录报告与 history 始终可匿名读取。申请 API Key：https://ipure.dev/docs/api#request-api-key",
+        "report_url": "https://ipure.dev/ip/90.96.180.59"
+      }
+    }
+  ],
+  "panelTexts": [
+    "节点体检",
+    "中国台湾",
+    "纯度",
+    "--",
+    "属性",
+    "机房",
+    "风险",
+    "中",
+    "内网 IP",
+    "未连接",
+    "出口 IP",
+    "90.96.180.59"
+  ],
+  "panel": {
+    "exitIPv4": "90.96.180.59",
+    "displayedExit": "90.96.180.59",
+    "purity": null,
+    "displayedPurity": "--",
+    "property": "机房",
+    "risk": "中"
+  },
+  "matchingScoreEvidence": [],
+  "scriptLogs": [
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"start\",\"appVersion\":\"node-live-check-not-egern\",\"scriptName\":\"NodeVitals live-check\",\"routing\":\"rules\"}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request_start\",\"source\":\"IPPure\",\"host\":\"my.ippure.com\",\"timeoutMs\":8000}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request_start\",\"source\":\"ipify\",\"host\":\"api.ipify.org?format=json\",\"timeoutMs\":8000}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request_start\",\"source\":\"icanhazip\",\"host\":\"ipv4.icanhazip.com\",\"timeoutMs\":8000}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request\",\"source\":\"ipify\",\"host\":\"api.ipify.org?format=json\",\"status\":200,\"elapsedMs\":4423,\"outcome\":\"ok\",\"ipVersion\":4,\"ip\":\"90.96.180.59\"}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request\",\"source\":\"icanhazip\",\"host\":\"ipv4.icanhazip.com\",\"status\":200,\"elapsedMs\":4469,\"outcome\":\"ok\",\"ipVersion\":4,\"ip\":\"90.96.180.59\"}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request\",\"source\":\"IPPure\",\"host\":\"my.ippure.com\",\"status\":200,\"elapsedMs\":5880,\"outcome\":\"ipv6_ignored\",\"ipVersion\":6,\"scoreAvailable\":false}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request_start\",\"source\":\"IPQuery\",\"host\":\"api.ipquery.io\",\"timeoutMs\":8000}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request_start\",\"source\":\"ipapi.is\",\"host\":\"api.ipapi.is\",\"timeoutMs\":8000}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request_start\",\"source\":\"IPure.dev\",\"host\":\"ipure.dev\",\"timeoutMs\":8000}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request\",\"source\":\"ipapi.is\",\"host\":\"api.ipapi.is\",\"status\":200,\"elapsedMs\":4057,\"outcome\":\"ok\",\"ipVersion\":4,\"ip\":\"90.96.180.59\"}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request\",\"source\":\"IPQuery\",\"host\":\"api.ipquery.io\",\"status\":200,\"elapsedMs\":4342,\"outcome\":\"ok\",\"ipVersion\":4,\"ip\":\"90.96.180.59\"}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"request\",\"source\":\"IPure.dev\",\"host\":\"ipure.dev\",\"status\":401,\"elapsedMs\":5083,\"outcome\":\"http_error\",\"ipVersion\":null,\"code\":\"invalid_api_key\",\"error\":\"HTTP 401 invalid_api_key\"}"
+    },
+    {
+      "level": "log",
+      "message": "[NodeVitals validation] {\"build\":\"20261201-v4-diagnostics-1\",\"event\":\"result\",\"routing\":\"rules\",\"elapsedMs\":10965,\"notes\":[\"ipify: ok\",\"icanhazip: ok\",\"IPPure: ipv6_ignored\",\"IPv4 probes: 90.96.180.59,90.96.180.59\",\"ipapi.is: ok\",\"IPQuery: ok\"],\"failures\":[\"IPure.dev: HTTP 401 invalid_api_key\"],\"verified\":true,\"exitIP\":\"90.96.180.59\",\"country\":\"中国台湾\",\"scoreSource\":\"无\",\"purity\":null}"
+    }
+  ],
+  "executionError": null,
+  "assertionsPassed": true,
+  "acceptancePassed": false,
+  "userProxyValidated": false,
+  "scoreAvailability": "missing"
+}

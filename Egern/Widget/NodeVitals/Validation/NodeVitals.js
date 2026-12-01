@@ -1,7 +1,7 @@
 /**
  * 节点体检 - NodePulse v2.0（修复版）
  * 保留原版布局；仅接受公网 IPv4，禁止伪造评分，按同一 IP 匹配数据。
- * 独立验证版：不传 policy / policyDescriptor，使用配置分流；双源 IPv4 核验。
+ * 未发布候选：IPv4 探测并行、逐源诊断；不覆盖任何策略，保留双源核验。
  */
 export default async function (ctx) {
   const family = String(ctx.widgetFamily || 'systemMedium').toLowerCase();
@@ -47,17 +47,69 @@ export default async function (ctx) {
     return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
   };
   // 不读取任何历史策略组环境变量。由 Other 规则及用户手动选中的节点决定分流。
-  const failures=[], notes=[];
-  const get=async(name,url,format='json')=>{
-    try{
-      const resp=await ctx.http.get(url,{timeout:9000,redirect:'follow',headers:{'User-Agent':'Mozilla/5.0','Accept':format==='text'?'text/plain':'application/json','Cache-Control':'no-cache'}});
-      if(resp.status!==200)throw Error('HTTP '+resp.status);
-      const body=await resp.text();
-      const data=format==='text'?{ip:clean(body)}:JSON.parse(body);
-      if(!data||typeof data!=='object'||Array.isArray(data)||data.error)throw Error('无效响应');
-      notes.push(name+': OK');
+  const BUILD = '20261201-v4-diagnostics-1';
+  const started = Date.now(), deadline = started + 24000;
+  const failures = [], notes = [];
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  const log = detail => console.log('[NodeVitals validation] ' + JSON.stringify({build: BUILD, ...detail}));
+  log({event: 'start', appVersion: clean(ctx.app?.version), scriptName: clean(ctx.script?.name), routing: 'rules'});
+  const get = async (name, url, format = 'json', limit = 8000) => {
+    const began = Date.now();
+    const detail = {event: 'request', source: name, host: url.split('/')[2], status: null, elapsedMs: 0, outcome: 'pending', ipVersion: null};
+    // 调度预算限制新请求；HTTP/脚本超时由 Egern 的官方超时选项处理。
+    const remaining = deadline - began;
+    if (remaining < 250) {
+      detail.outcome = 'budget_exhausted';
+      failures.push(name + ': budget exhausted');
+      log(detail);
+      return {};
+    }
+    log({event: 'request_start', source: name, host: detail.host, timeoutMs: Math.min(limit, remaining)});
+    try {
+      const resp = await ctx.http.get(url, {
+        timeout: Math.min(limit, remaining), redirect: 'follow',
+        headers: {'User-Agent': 'Mozilla/5.0', 'Accept': format === 'text' ? 'text/plain' : 'application/json', 'Cache-Control': 'no-cache'}
+      });
+      detail.status = resp.status;
+      // 每个响应只读取一次；HTTP 错误正文里的服务错误码也保留到诊断日志。
+      const body = await resp.text();
+      let data;
+      try { data = format === 'text' ? {ip: clean(body)} : JSON.parse(body); }
+      catch (_) {
+        detail.outcome = resp.status === 200 ? 'invalid_json' : 'http_error';
+        throw Error(resp.status === 200 ? 'invalid JSON' : 'HTTP ' + resp.status);
+      }
+      if (object(data?.error)) detail.code = clean(data.error.code);
+      if (resp.status !== 200) {
+        detail.outcome = 'http_error';
+        throw Error('HTTP ' + resp.status + (detail.code ? ' ' + detail.code : ''));
+      }
+      if (!object(data) || data.error) {
+        detail.outcome = 'api_error';
+        throw Error('invalid response' + (detail.code ? ' ' + detail.code : ''));
+      }
+      const record = name === 'IPure.dev' && object(data.data) ? data.data : data;
+      const rawIP = clean(record.ip);
+      detail.ipVersion = ipv4(rawIP) ? 4 : rawIP.includes(':') ? 6 : null;
+      if (publicIPv4(rawIP)) detail.ip = rawIP;
+      detail.outcome = detail.ipVersion === 6 ? 'ipv6_ignored' : publicIPv4(rawIP) ? 'ok' : 'invalid_ip';
+      if (name === 'IPPure') {
+        detail.scoreAvailable = !!publicIPv4(rawIP) && score(record.fraudScore) !== null;
+        if (detail.outcome === 'ok' && !detail.scoreAvailable) detail.outcome = 'missing_score';
+      } else if (name === 'IPure.dev') detail.scoreAvailable = score(record.risk?.purity) !== null;
+      detail.elapsedMs = Date.now() - began;
+      notes.push(name + ': ' + detail.outcome);
+      log(detail);
       return data;
-    }catch(e){failures.push(name+': '+String(e?.message||e));return {};}
+    } catch (e) {
+      const error = clean(String(e?.message || e)).slice(0, 180);
+      if (detail.outcome === 'pending') detail.outcome = /timeout|timed out|超时/i.test(error) ? 'timeout' : 'network_error';
+      detail.elapsedMs = Date.now() - began;
+      detail.error = error;
+      failures.push(name + ': ' + error);
+      log(detail);
+      return {};
+    }
   };
   const COUNTRY_ZH = {
     US:'美国', CA:'加拿大', GB:'英国', DE:'德国', FR:'法国', NL:'荷兰', BE:'比利时',
@@ -76,7 +128,16 @@ export default async function (ctx) {
       get('ipify','https://api.ipify.org?format=json'),
       get('icanhazip','https://ipv4.icanhazip.com/','text')
     ]);
-    const seen=[p.ip,ipify.ip,haz.ip].map(publicIPv4).filter(Boolean),unique=[...new Set(seen)];
+    const probes = [p.ip, ipify.ip, haz.ip];
+    let seen = probes.map(publicIPv4).filter(Boolean), unique = [...new Set(seen)];
+    // 仅在未取得两份一致 IPv4 时使用已归入 Other 的第三个 IPv4 端点。
+    // 已有冲突不以多数票覆盖；评分始终只使用与核验出口相同的 IP。
+    if (unique.length < 2 && seen.length < 2) {
+      const extra = await get('IPinfo-v4', 'https://v4.api.ipinfo.io/ip', 'text', 6000);
+      probes.push(extra.ip);
+      seen = probes.map(publicIPv4).filter(Boolean);
+      unique = [...new Set(seen)];
+    }
     notes.push('IPv4 probes: '+seen.join(','));
     if(unique.length>1)country='出口不一致';
     else if(seen.length<2)country='出口待核验';
@@ -88,11 +149,14 @@ export default async function (ctx) {
         get('ipapi.is','https://api.ipapi.is/?q='+encodeURIComponent(exitIP)),
         fraud===null?get('IPure.dev','https://ipure.dev/api/v1/ip/'+encodeURIComponent(exitIP)):Promise.resolve({})
       ]);
-      const risk=publicIPv4(q.ip)===exitIP&&q.risk&&typeof q.risk==='object'?q.risk:{};
+      const risk=publicIPv4(q.ip)===exitIP&&object(q.risk)?q.risk:{};
       const net=publicIPv4(n.ip)===exitIP?n:{};
       const d=alt.data,stamp=Date.parse(alt.checked_at||d?.queriedAt||'');
       const fresh=Number.isFinite(stamp)&&Date.now()-stamp>=-300000&&Date.now()-stamp<=86400000;
-      const report=d&&publicIPv4(d.ip)===exitIP&&!alt.error&&d.stale===false&&alt.stale!==true&&fresh&&d.scenarioApplicable===true?d:{};
+      const report=object(d)&&publicIPv4(d.ip)===exitIP&&!alt.error&&d.stale===false&&alt.stale!==true&&fresh&&d.scenarioApplicable===true?d:{};
+      if (object(d) && !Object.keys(report).length) {
+        notes.push('IPure.dev: rejected report (IP, age, stale or applicability)');
+      }
       let geo={};try{if(typeof ctx.lookupIP==='function')geo=ctx.lookupIP(exitIP)||{};}catch(_){}
       const cc=clean(pure.countryCode||(publicIPv4(q.ip)===exitIP?q.location?.country_code:'')||net.location?.country_code||geo.country).toUpperCase();
       {
@@ -116,7 +180,7 @@ export default async function (ctx) {
       }
     }
   }
-  console.log('[NodeVitals validation] '+JSON.stringify({routing:'rules',notes,failures,verified,country,scoreSource}));
+  log({event:'result',routing:'rules',elapsedMs:Date.now()-started,notes,failures,verified,exitIP,country,scoreSource,purity});
   const purityColor = purity === null ? C.muted : purity >= 90 ? C.green : purity >= 80 ? C.pink : C.red;
   const propertyColor = property === '住宅' ? C.green : property === '机房' ? C.red : property === '非住宅' || property === '冲突' ? C.pink : C.muted;
   const riskColor = riskLevel === '高' ? C.red : riskLevel === '中' ? C.pink : riskLevel === '低' ? C.green : C.muted;
