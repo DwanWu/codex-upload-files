@@ -7,6 +7,7 @@ on:
       - 'Egern/Widget/DailyHuangli/**'
       - 'Egern/Widget/NodeVitals/**'
       - 'scripts/test_egern_widgets.mjs'
+      - 'scripts/test_nodevitals_country.mjs'
       - '.github/workflows/test-egern-widgets.yml'
   workflow_dispatch:
 permissions:
@@ -22,3 +23,4 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: node scripts/test_egern_widgets.mjs
+      - run: node scripts/test_nodevitals_country.mjs

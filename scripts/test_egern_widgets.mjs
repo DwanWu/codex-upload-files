@@ -164,7 +164,7 @@ assert.ok(embedded.fullDay(fallbackDay.day));
   for(const e of expected)assert.ok(nodes.includes(e),"missing "+e);
   for(const f of forbidden)assert.ok(!nodes.includes(f),"unexpected "+f);
   assert.ok(!nodes.some(x=>x.includes("备用")||x.includes("参考")));
-  assert.ok(c.calls.every(({o})=>env.NODE_VITALS_POLICY?o.policy===env.NODE_VITALS_POLICY:!Object.hasOwn(o,"policy")));
+  assert.ok(c.calls.every(({o})=>!Object.hasOwn(o,"policy")&&!Object.hasOwn(o,"policyDescriptor")));
   assert.ok(c.calls.every(({u})=>!u.includes("api64")&&!u.includes("icanhazip")));
   assert.ok(c.calls.length<=7);return c;
  }
@@ -194,7 +194,7 @@ assert.ok(embedded.fullDay(fallbackDay.day));
  await run(u=>u.includes("my.ippure")?resp(200,{...P,ip:"2001:db8::1"}):u.includes("ipify")?resp(200,{ip}):u.includes("ipinfo")?plain(ip):u.includes("ipquery")?resp(200,q()):resp(503,{}),["--","美国",ip],["2001:db8::1","100"]);
  await run(fail,["--","未知","接口不可用","获取失败"],["住宅","低","100"]);
  await run(()=>{throw Error("timeout")},["请求超时","获取失败","--"],["100"]);
- await run(()=>{throw Error("unknown policy")},["策略/网络异常","获取失败","--"],["100"],{NODE_VITALS_POLICY:"Missing"});
+ await run(()=>{throw Error("unknown policy")},["接口不可用","获取失败","--"],["100"],{NODE_VITALS_POLICY:"Missing"});
  await run(u=>u.includes("my.ippure")?resp(200,{...P,countryCode:"CN"}):resp(200,q(ip,0,"CN")),["中国",ip],["美国","中国·检查分流"]);
  await run(()=>resp(503,P),["IPPure 503","获取失败","--"],["88","住宅"]);
 }
