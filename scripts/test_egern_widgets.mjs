@@ -151,26 +151,36 @@ assert.equal(apiFallback.calls.length,4);assert.ok(embedded.fullDay(fallbackDay.
 const encoded=mock(u=>u.includes("raw.githubusercontent.com")?resp(503,{}):u.includes("openApiData")?resp(200,{encoding:"base64",content:Buffer.from(JSON.stringify({data:[prim(ds[0])]})).toString("base64")}):resp(404,{}));
 await embedded.widget(encoded,T,{bundle:false,capture:x=>fallbackDay=x});
 assert.ok(embedded.fullDay(fallbackDay.day));
-// Compatibility smoke tests for the 26 Nov NodeVitals version restored by request.
-// All HTTP results below are offline fixtures, not measurements of a user's phone.
-const p={ip:"8.8.4.4",countryCode:"JP",fraudScore:12,isResidential:true};
-const q={ip:p.ip,location:{country_code:"JP"},risk:{risk_score:5,is_datacenter:false,is_vpn:false,is_proxy:false,is_tor:false}};
-for(const family of families){
- ctx=mock(u=>u==="https://my.ippure.com/v1/info"?resp(200,p):resp(200,q),new Map(),family);
- w=await V.widget(ctx);
- assert.equal(w.type,"widget");
- for(const value of ["节点体检","纯度","88","住宅","低","日本","内网 IP","192.168.1.2","出口 IP",p.ip])assert.ok(flat(w).includes(JSON.stringify({text:value}).slice(1,-1)));
- assert.deepEqual(ctx.calls.map(c=>c.u),["https://my.ippure.com/v1/info","https://api.ipquery.io/"+p.ip]);
+// NodeVitals v2.0 regression tests (offline fixtures only).
+{
+ const ip="8.8.4.4",cn="120.239.110.179",P={ip,countryCode:"JP",fraudScore:12,isResidential:true};
+ const q=(p=ip,s=5,cc="JP")=>({ip:p,location:{country_code:cc},risk:{risk_score:s,is_datacenter:false,is_vpn:false,is_proxy:false,is_tor:false}});
+ async function run(handler,expected,forbidden=[],env={},family="systemMedium"){
+  const c=mock(handler,new Map(),family,env),w=await V.widget(c);
+  const nodes=textNodes(w);
+  for(const e of expected)assert.ok(nodes.includes(e),"missing "+e);
+  for(const f of forbidden)assert.ok(!nodes.includes(f),"unexpected "+f);
+  assert.ok(c.calls.every(({o})=>o.policy===(env.POLICY||env.NODE_POLICY||"Other")));
+  assert.ok(c.calls.every(({u})=>!u.includes("api64")&&!u.includes("icanhazip")));
+  assert.ok(c.calls.length<=4);return c;
+ }
+ const primary=u=>u.includes("ippure")?resp(200,P):resp(200,q());
+ for(const family of families){
+  const c=await run(primary,["88","住宅","低","日本",ip],[cn],{},family);
+  assert.equal(c.calls.length,2);
+ }
+ await run(primary,["88","日本"],[],{POLICY:"MyProxy"});
+ await run(primary,["88","日本"],[],{NODE_POLICY:"MyProxy"});
+ let n=0;
+ await run(u=>u.includes("ippure")?resp(200,++n===1?{}:P):u.includes("ipify")?resp(200,{ip:cn}):resp(200,q()),["88","日本",ip],[cn]);
+ await run(u=>u.includes("ippure")?resp(200,{}):u.includes("ipify")?resp(200,{ip}):resp(200,q(ip,40)),["纯度参考","60","中",ip],["100","住宅"]);
+ await run(u=>u.includes("ippure")?resp(200,{}):u.includes("ipify")?resp(200,{ip}):resp(200,q(ip,0)),["--","未知",ip],["100","住宅"]);
+ await run(u=>u.includes("ippure")?resp(200,{...P,fraudScore:null}):resp(200,q(ip,0)),["--","住宅"],["100"]);
+ await run(u=>u.includes("ippure")?resp(200,{...P,fraudScore:0}):resp(200,q(ip,0)),["100","住宅"]);
+ await run(u=>u.includes("ippure")?resp(200,P):resp(200,q(cn,90,"CN")),["88","日本","低"],["中国","高",cn]);
+ await run(u=>u.includes("ippure")?resp(200,{...P,ip:"2001:db8::1"}):u.includes("ipify")?resp(200,{ip}):resp(200,q(ip,33)),["纯度参考","67",ip],["2001:db8::1"]);
+ await run(fail,["--","未知","检测失败","获取失败"],["住宅","低","100"]);
+ await run(u=>u.includes("ippure")?resp(200,{...P,ip:cn,countryCode:"CN"}):resp(200,q(cn,0,"CN")),["中国·检查分流",cn],["日本"]);
+ await run(()=>resp(503,P),["获取失败","--"],["88","住宅"]);
 }
-ctx=mock(u=>u.includes("ippure")?resp(200,{...p,fraudScore:75,isResidential:false}):resp(200,q));
-w=await V.widget(ctx);
-for(const value of ["25","机房","高"])assert.ok(flat(w).includes(JSON.stringify({text:value}).slice(1,-1)));
-// The historical fallback observes an exit with ipify, then queries that address.
-const fallbackIP="1.0.0.1";
-ctx=mock(u=>u.includes("ippure")?resp(200,{}):u==="https://api64.ipify.org?format=json"?resp(200,{ip:fallbackIP}):resp(200,{ip:fallbackIP,location:{country_code:"US"},risk:{risk_score:40,is_datacenter:false,is_vpn:false,is_proxy:false,is_tor:false}}));
-w=await V.widget(ctx);
-for(const value of [fallbackIP,"60","中","美国"])assert.ok(flat(w).includes(JSON.stringify({text:value}).slice(1,-1)));
-assert.deepEqual(ctx.calls.map(c=>c.u),["https://my.ippure.com/v1/info","https://api64.ipify.org?format=json","https://api.ipquery.io/"+fallbackIP]);
-w=await V.widget(mock(fail));assert.equal(w.type,"widget");assert.ok(flat(w).includes('"text":"获取失败"'));assert.ok(flat(w).includes('"text":"--"'));
-
 console.log("Three Egern widget regression suites passed");

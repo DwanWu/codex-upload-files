@@ -1,17 +1,16 @@
-# 节点体检 · v2.0 修复版
+# 节点体检 · v2.0 分流修复
 name: "节点体检"
-description: "v2.0 · 仅公网 IPv4；并行检测；有效评分；异常明确显示。"
+description: "v2.0 · 默认 Other 策略组，IPPure 优先，仅公网 IPv4，备用参考评分。"
 auto_update:
   interval: 1800
 scriptings:
   - generic:
       name: 节点体检
-      script_url: https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Widget/NodeVitals/NodeVitals.js?v=2.0-fix-20261201
+      script_url: https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Widget/NodeVitals/NodeVitals.js?v=2.0&rev=20261201-2
       timeout: 30
       update_interval: 1800
-      # 填写实际策略组名称；空值表示使用正常分流。
       env:
-        NODE_POLICY: ""
+        NODE_POLICY: "Other"
 widgets:
   - name: 节点体检
     script_name: 节点体检
