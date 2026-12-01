@@ -16,6 +16,6 @@
 
 每个请求日志记录 source、status、stage、elapsedMs、timeoutMs 和 outcome，失败时附原始 error。可用来分辨接近40秒的超时与立即返回的HTTP错误；宿主抛错而没有Response时保留 status:null，不把异常文本伪装为真实Response状态。此前的HTTP400不能仅凭这次调整就认定为慢响应。
 
-请求顺序、同IPv4匹配、评分来源/报告接受条件、三卡片布局和Other分流沿用正式逻辑，没有合并独立 Validation 的并行出口核验或24小时评分门槛。四个正式模块的 description 均保持空字符串。已验证的调查代码与响应回放保存在[隔离排查分支](https://github.com/DwanWu/codex-upload-files/tree/nodevitals-us-ipv4-investigation-20261201/Egern/Widget/NodeVitals/Validation)。
+请求顺序、同IPv4匹配、评分来源/报告接受条件、三卡片布局和Other分流沿用正式逻辑。所有修复统一发布到上述正式模块，不另设体验或验证模块。四个正式模块的 description 均保持空字符串。
 
 每日黄历 v2.0：迁移到 `Egern/Widget/DailyHuangli/`，使用新模块名称、脚本标识 `daily-huangli-v2` 和独立缓存键，原黄历组件文件已移除。保留已核验逐日数据、离线显示、双源备用和每日同步，不显示顶部临时诊断标识。
