@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const source=await readFile(new URL('./NodeVitals.js',import.meta.url),'utf8');
+const V=(await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))).default;
+const checks=async(V,assert)=>{
+ const ip="8.8.4.4",other="1.0.0.1",P={ip,countryCode:"US",fraudScore:12,isResidential:true};
+ const q=(addr=ip,rs=0,dc=false,cc="US")=>({ip:addr,location:{country_code:cc},risk:{risk_score:rs,is_datacenter:dc,is_vpn:false,is_proxy:false,is_tor:false}});
+ const now=new Date().toISOString(),report=(over={})=>({checked_at:now,data:{ip,stale:false,scenarioApplicable:true,usageType:"residential",risk:{purity:91},...over}});
+ const response=(data,status=200)=>({status,text:async()=>typeof data==="string"?data:JSON.stringify(data)});
+ const fixture=(o={})=>u=>{
+ if(u.includes("my.ippure.com"))return response(o.p===undefined?P:o.p,o.pstatus||200);
+ if(u.includes("api.ipify.org"))return response({ip:o.ipify===undefined?ip:o.ipify});
+ if(u.includes("icanhazip.com"))return response(o.haz===undefined?ip:o.haz);
+ if(u.includes("api.ipquery.io"))return response(o.q===undefined?q():o.q);
+ if(u.includes("api.ipapi.is"))return response(o.n||{});
+ if(u.includes("ipure.dev"))return response(o.alt||{},o.astatus||200);
+ throw Error("unexpected endpoint");};
+ let passed=0;
+ async function run(name,fn,need,avoid=[],env={NODE_VITALS_POLICY:"实际组"},family="systemMedium"){
+ const calls=[],w=await V({env,widgetFamily:family,device:{ipv4:{address:"192.168.1.2"}},http:{get:async(u,o)=>{calls.push({u,o});return fn(u,o)}}});
+ const values=[];function visit(n){if(n.type==="text")values.push(n.text);for(const c of n.children||[])visit(c)}visit(w);
+ for(const v of need)assert.ok(values.includes(v),name+" missing "+v);
+ for(const v of avoid)assert.ok(!values.includes(v),name+" unexpected "+v);
+ assert.ok(!values.some(v=>v.includes("备用")||v.includes("参考")),name+" label");
+ assert.ok(calls.every(c=>c.o.policy===env.NODE_VITALS_POLICY),name+" policy");
+ assert.ok(calls.every(c=>!c.u.includes("api64")),name+" IPv4");
+ passed++;return calls;}
+ for(const f of ["systemSmall","systemMedium","systemLarge"])await run("primary "+f,fixture(),["88","住宅","低","美国",ip],["100"],{NODE_VITALS_POLICY:"实际组"},f);
+ assert.equal((await run("unset",fixture(),["配置策略组","未核验","--"],[ip],{})).length,0);
+ assert.equal((await run("direct rejected",fixture(),["配置策略组","未核验","--"],[ip],{NODE_VITALS_POLICY:"DIRECT"})).length,0);
+ await run("wrong group",()=>{throw Error("invalid policy")},["出口待核验","未核验","--"],[ip,"低"]);
+ await run("mixed route",fixture({haz:other}),["出口不一致","未核验","--"],[ip,"88","住宅"]);
+ await run("single response",fixture({ipify:"",haz:""}),["出口待核验","未核验","--"],[ip,"88"]);
+ await run("expected mismatch",fixture(),["地区不符","未核验","--"],[ip,"88","低"],{NODE_VITALS_POLICY:"实际组",NODE_VITALS_COUNTRY:"JP"});
+ await run("expected match",fixture(),["美国","88",ip],[],{NODE_VITALS_POLICY:"实际组",NODE_VITALS_COUNTRY:"US"});
+ await run("primary unavailable",fixture({p:{},pstatus:503}),["美国",ip,"--","未知","低"],["100","住宅"]);
+ await run("zero not purity",fixture({p:{},q:q(ip,0,true)}),["美国","机房","中","--"],["100","低"]);
+ await run("valid zero fraud",fixture({p:{...P,fraudScore:0}}),["100","住宅","低",ip]);
+ await run("null fraud",fixture({p:{...P,fraudScore:null}}),["--","住宅",ip],["100"]);
+ await run("IPv6 ignored",fixture({p:{...P,ip:"2001:db8::1"}}),["美国","--",ip],["88","住宅"]);
+ await run("wrong query IP",fixture({p:{},q:q(other,90,true,"JP")}),["--","未知",ip],["高","机房","日本"]);
+ await run("fresh alt score",fixture({p:{},alt:report()}),["91","住宅","美国",ip],["100"]);
+ await run("stale alt score",fixture({p:{},alt:report({stale:true})}),["--","未知",ip],["91","住宅"]);
+ await run("old alt report",fixture({p:{},alt:{...report(),checked_at:"2020-01-01T00:00:00Z"}}),["--","未知",ip],["91"]);
+ await run("wrong alt IP",fixture({p:{},alt:report({ip:other})}),["--","未知",ip],["91","住宅"]);
+ await run("alt unauthorized",fixture({p:{},alt:{error:{code:"invalid_api_key"}},astatus:401}),["--","未知",ip],["100"]);
+ await run("ISP not residential",fixture({p:{},n:{ip,company:{type:"isp"}}}),["运营商","--",ip],["住宅"]);
+ await run("node change",fixture({p:{ip:other,countryCode:"JP",fraudScore:25,isResidential:false},ipify:other,haz:other,q:q(other,10,false,"JP")}),["75","日本",other,"非住宅"],[ip,"88"]);
+ const sample={ip:"1.1.1.1",location:{country_code:"AU"},risk:{is_mobile:false,is_vpn:false,is_tor:false,is_proxy:false,is_datacenter:true,risk_score:0}};
+ await run("actual API sample replay",fixture({p:{},ipify:sample.ip,haz:sample.ip,q:sample}),["澳大利亚","机房","中","--",sample.ip],["100"]);
+ await run("bad JSON",fixture({p:"<html>error</html>",q:q()}),["美国","--",ip],["100"]);
+ return passed;
+};
+console.log('Passed '+await checks(V,assert)+' scenarios');
