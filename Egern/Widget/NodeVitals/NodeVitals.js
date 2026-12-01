@@ -1,7 +1,7 @@
 /**
  * 节点体检 - NodePulse v2.0（修复版）
  * 保留原版布局；仅接受公网 IPv4，禁止伪造评分，按同一 IP 匹配数据。
- * env.NODE_POLICY / POLICY：默认 Other；全部请求显式绑定，不退回直连。
+ * 默认恢复原有分流；仅 NODE_VITALS_POLICY 非空时指定真实策略组。
  */
 export default async function (ctx) {
   const family = String(ctx.widgetFamily || 'systemMedium').toLowerCase();
@@ -46,19 +46,23 @@ export default async function (ctx) {
     const n = Number(value);
     return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
   };
-  const policy = clean(ctx.env?.POLICY) || clean(ctx.env?.NODE_POLICY) || 'Other';
+  const policy = clean(ctx.env?.NODE_VITALS_POLICY);
+  const failures = [];
+  let conflict = false;
   const get = async (name, url, format = 'json') => {
     try {
-      const opts = {headers: {'User-Agent': 'Mozilla/5.0', 'Accept': format === 'text' ? 'text/plain' : 'application/json', 'Cache-Control': 'no-cache', 'Pragma': 'no-cache'}, timeout: 8000, credentials: 'omit'};
+      const opts = {headers: {'User-Agent': 'Mozilla/5.0', 'Accept': format === 'text' ? 'text/plain' : 'application/json,text/plain,*/*'}, timeout: 8000};
       if (policy) opts.policy = policy;
       const resp = await ctx.http.get(url, opts);
-      if (!Number.isInteger(resp.status) || resp.status < 200 || resp.status >= 300) throw new Error(`HTTP ${resp.status}`);
+      if (typeof resp.status === 'number' && (resp.status < 200 || resp.status >= 300)) throw new Error(`HTTP ${resp.status}`);
       const body = await resp.text();
       const data = format === 'text' ? {ip: clean(body)} : JSON.parse(body);
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('无效响应');
       return data;
     } catch (e) {
-      console.log(`[NodeVitals] ${name}: ${e?.message || String(e)}`);
+      const msg = String(e?.message || e);
+      failures.push({name, msg});
+      console.log(`[NodeVitals] ${name}: ${msg}`);
       return {};
     }
   };
@@ -71,21 +75,38 @@ export default async function (ctx) {
     TR:'土耳其', BR:'巴西', MX:'墨西哥', AR:'阿根廷', CL:'智利', ZA:'南非', IL:'以色列'
   };
   const internalIP = ipv4(ctx.device?.ipv4?.address) || '未连接';
-  // 主接口返回的 IP 与评分来自同一请求；备用出口绝不覆盖有效主结果。
+  // 恢复原先 IPPure 优先、正常分流的请求方式；备用仅在主接口失效时使用。
   let pureRaw = await get('IPPure', 'https://my.ippure.com/v1/info');
   let exitIP = publicIPv4(pureRaw.ip);
   let query = {};
-  if (!exitIP) {
-    const [ipify, retry] = await Promise.all([
+  let backup = false;
+  if (!exitIP || score(pureRaw.fraudScore) === null) {
+    const [retry, ipify, ipinfo] = await Promise.all([
+      get('IPPure retry', 'https://my.ippure.com/v1/info'),
       get('ipify-v4', 'https://api.ipify.org?format=json'),
-      get('IPPure retry', 'https://my.ippure.com/v1/info')
+      get('IPinfo-v4', 'https://v4.api.ipinfo.io/ip', 'text')
     ]);
-    pureRaw = retry;
-    exitIP = publicIPv4(retry.ip) || publicIPv4(ipify.ip);
+    const retryIP = publicIPv4(retry.ip);
+    if (retryIP && (!exitIP || score(retry.fraudScore) !== null)) {
+      pureRaw = retry;
+      exitIP = retryIP;
+    }
+    if (!exitIP) {
+      const candidates = [...new Set([ipify.ip, ipinfo.ip].map(publicIPv4).filter(Boolean))];
+      conflict = candidates.length > 1;
+      if (!conflict && candidates.length === 1) {
+        exitIP = candidates[0];
+        backup = true;
+      }
+    }
   }
   if (exitIP) {
-    const q = await get('IPQuery lookup', `https://api.ipquery.io/${encodeURIComponent(exitIP)}?format=json`);
+    const q = await get('IPQuery lookup', `https://api.ipquery.io/${encodeURIComponent(exitIP)}`);
     if (publicIPv4(q.ip) === exitIP) query = q;
+  } else if (!conflict) {
+    const q = await get('IPQuery own IP', 'https://api.ipquery.io/?format=json');
+    exitIP = publicIPv4(q.ip);
+    if (exitIP) { query = q; backup = true; }
   }
   const pure = exitIP && publicIPv4(pureRaw.ip) === exitIP ? pureRaw : {};
   const risk = query.risk && typeof query.risk === 'object' && !Array.isArray(query.risk) ? query.risk : {};
@@ -108,12 +129,20 @@ export default async function (ctx) {
   if (risk.is_tor === true || (risk.is_vpn === true && risk.is_proxy === true) || (highest !== null && highest >= 65)) riskLevel = '高';
   else if (dc || risk.is_vpn === true || risk.is_proxy === true || (highest !== null && highest >= 25)) riskLevel = '中';
   else if (highest !== null) riskLevel = '低';
-  const cc = clean(pure.countryCode || query.location?.country_code || query.location?.countryCode).toUpperCase();
-  const country = !exitIP ? '检测失败' : cc === 'CN' && policy !== 'DIRECT' ? '中国·检查分流' : COUNTRY_ZH[cc] || clean(pure.country || query.location?.country) || '未知';
+  let localGeo = {};
+  if (exitIP && typeof ctx.lookupIP === 'function') {
+    try { localGeo = ctx.lookupIP(exitIP) || {}; } catch (_) {}
+  }
+  const cc = clean(pure.countryCode || query.location?.country_code || query.location?.countryCode || localGeo.country).toUpperCase();
+  const region = COUNTRY_ZH[cc] || clean(pure.country || query.location?.country) || '未知';
+  const err = failures.find(x => x.name === 'IPPure')?.msg || '';
+  const httpError = err.match(/HTTP (\d{3})/);
+  const failLabel = httpError ? 'IPPure '+httpError[1] : /timeout|timed out|超时/i.test(err) ? '请求超时' : policy ? '策略/网络异常' : '接口不可用';
+  const country = conflict ? '出口不一致' : !exitIP ? failLabel : backup ? '备用·'+region : cc === 'CN' && policy !== 'DIRECT' ? '中国·检查分流' : region;
   const purityColor = purity === null ? C.muted : purity >= 90 ? C.green : purity >= 80 ? C.pink : C.red;
   const propertyColor = property === '住宅' ? C.green : property === '机房' ? C.red : property === '非住宅' || property === '冲突' ? C.pink : C.muted;
   const riskColor = riskLevel === '高' ? C.red : riskLevel === '中' ? C.pink : riskLevel === '低' ? C.green : C.muted;
-  const countryColor = !exitIP || country === '未知' ? C.muted : cc === 'CN' && policy !== 'DIRECT' ? C.pink : C.green;
+  const countryColor = !exitIP || region === '未知' ? C.muted : backup || (cc === 'CN' && policy !== 'DIRECT') ? C.pink : C.green;
   const cards = [
     {label:reference ? '纯度参考' : '纯度', value: purity === null ? '--' : String(purity), color:purityColor},
     {label:'属性', value:property, color:propertyColor},
@@ -125,11 +154,11 @@ export default async function (ctx) {
     children:[spacer(), text(item.label,cfg.labelSize,'bold',item.color,{maxLines:1,minScale:0.75}),spacer(cfg.gap),text(item.value,cfg.valueSize,'heavy',item.color,{maxLines:1,minScale:0.55}),spacer()]
   });
   const header = (iconSize,titleSize,regionSize) => row([
-    icon('checkmark.shield.fill', exitIP && purity !== null && property !== '冲突' ? C.green : C.muted, iconSize),spacer(3),text('节点体检',titleSize,'heavy',C.main),spacer(),text(country,regionSize,'heavy',countryColor,{maxLines:1,minScale:0.65})
+    icon('checkmark.shield.fill', exitIP && !backup && fraudScore !== null && property !== '冲突' ? C.green : C.muted, iconSize),spacer(3),text('节点体检',titleSize,'heavy',C.main),spacer(),text(country,regionSize,'heavy',countryColor,{maxLines:1,minScale:0.65})
   ],0);
   const ipInline = (label,value,size) => row([text(label,size,'medium',C.muted,{maxLines:1}),spacer(4),text(value,size,'bold',C.main,{maxLines:1,minScale:0.58})],0);
   const centeredBody = (cfg,gap,height) => ({type:'stack',direction:'column',flex:1,children:[spacer(),row(cards.map(x=>buildCard(x,cfg)),gap,{height}),spacer()]});
-  const displayIP = exitIP || '获取失败';
+  const displayIP = exitIP || (conflict ? '不一致' : '获取失败');
   const footer = size => row([ipInline('内网 IP',internalIP,size),spacer(),ipInline('出口 IP',displayIP,size)],0);
   if (isSmall) return {type:'widget',padding:12,backgroundGradient,children:[header(14,13,10),centeredBody({radius:10,padding:[7,2,7,2],labelSize:9,valueSize:14,gap:3},6,62),footer(7)]};
   if (isLarge) return {type:'widget',padding:16,backgroundGradient,children:[header(18,17,14),centeredBody({radius:14,padding:[16,6,16,6],labelSize:14,valueSize:28,gap:8},12,140),footer(11)]};

@@ -155,32 +155,41 @@ assert.ok(embedded.fullDay(fallbackDay.day));
 {
  const ip="8.8.4.4",cn="120.239.110.179",P={ip,countryCode:"JP",fraudScore:12,isResidential:true};
  const q=(p=ip,s=5,cc="JP")=>({ip:p,location:{country_code:cc},risk:{risk_score:s,is_datacenter:false,is_vpn:false,is_proxy:false,is_tor:false}});
+ const plain=value=>({status:200,text:async()=>value});
  async function run(handler,expected,forbidden=[],env={},family="systemMedium"){
   const c=mock(handler,new Map(),family,env),w=await V.widget(c);
   const nodes=textNodes(w);
   for(const e of expected)assert.ok(nodes.includes(e),"missing "+e);
   for(const f of forbidden)assert.ok(!nodes.includes(f),"unexpected "+f);
-  assert.ok(c.calls.every(({o})=>o.policy===(env.POLICY||env.NODE_POLICY||"Other")));
+  assert.ok(c.calls.every(({o})=>env.NODE_VITALS_POLICY?o.policy===env.NODE_VITALS_POLICY:!Object.hasOwn(o,"policy")));
   assert.ok(c.calls.every(({u})=>!u.includes("api64")&&!u.includes("icanhazip")));
-  assert.ok(c.calls.length<=4);return c;
+  assert.ok(c.calls.length<=5);return c;
  }
  const primary=u=>u.includes("ippure")?resp(200,P):resp(200,q());
  for(const family of families){
   const c=await run(primary,["88","住宅","低","日本",ip],[cn],{},family);
   assert.equal(c.calls.length,2);
+  assert.equal(c.calls[0].u,"https://my.ippure.com/v1/info");
+  assert.equal(c.calls[1].u,"https://api.ipquery.io/"+ip);
  }
- await run(primary,["88","日本"],[],{POLICY:"MyProxy"});
- await run(primary,["88","日本"],[],{NODE_POLICY:"MyProxy"});
+ await run(primary,["88","日本"],[],{NODE_VITALS_POLICY:"MyProxy"});
+ await run(primary,["88","日本"],[],{POLICY:"Other",NODE_POLICY:"Other"});
  let n=0;
- await run(u=>u.includes("ippure")?resp(200,++n===1?{}:P):u.includes("ipify")?resp(200,{ip:cn}):resp(200,q()),["88","日本",ip],[cn]);
- await run(u=>u.includes("ippure")?resp(200,{}):u.includes("ipify")?resp(200,{ip}):resp(200,q(ip,40)),["纯度参考","60","中",ip],["100","住宅"]);
- await run(u=>u.includes("ippure")?resp(200,{}):u.includes("ipify")?resp(200,{ip}):resp(200,q(ip,0)),["--","未知",ip],["100","住宅"]);
- await run(u=>u.includes("ippure")?resp(200,{...P,fraudScore:null}):resp(200,q(ip,0)),["--","住宅"],["100"]);
+ await run(u=>u.includes("ippure")?resp(200,++n===1?{}:P):u.includes("ipify")?resp(200,{ip:cn}):u.includes("ipinfo")?plain(cn):resp(200,q()),["88","日本",ip],[cn]);
+ const fallback=(s=40,otherIP=ip)=>u=>u.includes("ippure")?resp(200,{}):u.includes("ipify")?resp(200,{ip}):u.includes("ipinfo")?plain(otherIP):resp(200,q(ip,s));
+ await run(fallback(),["纯度参考","60","中","备用·日本",ip],["100","住宅"]);
+ await run(fallback(40,cn),["--","未知","出口不一致","不一致"],["住宅","低","100",ip,cn]);
+ await run(fallback(0),["--","未知",ip],["100","住宅"]);
+ await run(u=>u.includes("ippure")?resp(200,{...P,fraudScore:null}):u.includes("ipify")?resp(200,{ip:cn}):u.includes("ipinfo")?plain(cn):resp(200,q(ip,0)),["--","住宅",ip],["100",cn]);
  await run(u=>u.includes("ippure")?resp(200,{...P,fraudScore:0}):resp(200,q(ip,0)),["100","住宅"]);
  await run(u=>u.includes("ippure")?resp(200,P):resp(200,q(cn,90,"CN")),["88","日本","低"],["中国","高",cn]);
- await run(u=>u.includes("ippure")?resp(200,{...P,ip:"2001:db8::1"}):u.includes("ipify")?resp(200,{ip}):resp(200,q(ip,33)),["纯度参考","67",ip],["2001:db8::1"]);
- await run(fail,["--","未知","检测失败","获取失败"],["住宅","低","100"]);
+ await run(u=>u.includes("ippure")?resp(200,{...P,ip:"2001:db8::1"}):u.includes("ipify")?resp(200,{ip}):u.includes("ipinfo")?plain(ip):resp(200,q(ip,33)),["纯度参考","67",ip],["2001:db8::1"]);
+ await run(fail,["--","未知","接口不可用","获取失败"],["住宅","低","100"]);
+ await run(()=>{throw Error("timeout")},["请求超时","获取失败","--"],["100"]);
+ await run(()=>{throw Error("unknown policy")},["策略/网络异常","获取失败","--"],["100"],{NODE_VITALS_POLICY:"Missing"});
  await run(u=>u.includes("ippure")?resp(200,{...P,ip:cn,countryCode:"CN"}):resp(200,q(cn,0,"CN")),["中国·检查分流",cn],["日本"]);
- await run(()=>resp(503,P),["获取失败","--"],["88","住宅"]);
+ await run(u=>u.includes("ippure")?resp(200,{}):u.includes("ipify")?resp(200,{ip:cn}):u.includes("ipinfo")?plain(cn):resp(200,q(cn,0,"CN")),["备用·中国",cn,"--"],["日本","100","住宅"]);
+ await run(()=>resp(503,P),["IPPure 503","获取失败","--"],["88","住宅"]);
+ await run(u=>u.includes("ipquery")?resp(200,q()):resp(503,{}),["备用·日本",ip,"95","纯度参考"],["住宅"]);
 }
 console.log("Three Egern widget regression suites passed");

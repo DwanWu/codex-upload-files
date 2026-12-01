@@ -1,16 +1,16 @@
-# 节点体检 · v2.0 分流修复
+# 节点体检 v2.0 · 恢复原有分流方式
 name: "节点体检"
-description: "v2.0 · 默认 Other 策略组，IPPure 优先，仅公网 IPv4，备用参考评分。"
+description: "v2.0 · IPPure 优先，默认原有分流，IPv4 备用及异常诊断。"
 auto_update:
   interval: 1800
 scriptings:
   - generic:
       name: 节点体检
-      script_url: https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Widget/NodeVitals/NodeVitals.js?v=2.0&rev=20261201-2
-      timeout: 30
+      script_url: https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Widget/NodeVitals/NodeVitals.js?v=2.0&rev=20261201-3
+      timeout: 35
       update_interval: 1800
       env:
-        NODE_POLICY: "Other"
+        NODE_VITALS_POLICY: ""
 widgets:
   - name: 节点体检
     script_name: 节点体检
