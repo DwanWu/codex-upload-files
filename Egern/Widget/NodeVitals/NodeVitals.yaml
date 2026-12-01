@@ -1,6 +1,6 @@
 # 节点体检 v2.0 · 国家识别修复
 name: "节点体检"
-description: "v2.0 · IPPure 优先，同一 IPv4 匹配真实评分，兼容多来源国家识别。"
+description: ""
 auto_update:
   interval: 1800
 scriptings:
