@@ -51,7 +51,7 @@ export default async function (ctx) {
   let conflict = false;
   const get = async (name, url, format = 'json') => {
     try {
-      const opts = {headers: {'User-Agent': 'Mozilla/5.0', 'Accept': format === 'text' ? 'text/plain' : 'application/json,text/plain,*/*'}, timeout: 8000};
+      const opts = {headers: {'User-Agent': 'Mozilla/5.0', 'Accept': format === 'text' ? 'text/plain' : 'application/json,text/plain,*/*'}, timeout: name.startsWith('IPPure') ? 12000 : 8000};
       if (policy) opts.policy = policy;
       const resp = await ctx.http.get(url, opts);
       if (typeof resp.status === 'number' && (resp.status < 200 || resp.status >= 300)) throw new Error(`HTTP ${resp.status}`);
@@ -87,7 +87,7 @@ export default async function (ctx) {
       get('IPinfo-v4', 'https://v4.api.ipinfo.io/ip', 'text')
     ]);
     const retryIP = publicIPv4(retry.ip);
-    if (retryIP && (!exitIP || score(retry.fraudScore) !== null)) {
+    if (retryIP && (!exitIP || (retryIP === exitIP && score(retry.fraudScore) !== null))) {
       pureRaw = retry;
       exitIP = retryIP;
     }
@@ -101,7 +101,7 @@ export default async function (ctx) {
     }
   }
   if (exitIP) {
-    const q = await get('IPQuery lookup', `https://api.ipquery.io/${encodeURIComponent(exitIP)}`);
+    const q = await get('IPQuery lookup', `https://api.ipquery.io/${encodeURIComponent(exitIP)}?format=json`);
     if (publicIPv4(q.ip) === exitIP) query = q;
   } else if (!conflict) {
     const q = await get('IPQuery own IP', 'https://api.ipquery.io/?format=json');
@@ -112,39 +112,57 @@ export default async function (ctx) {
   const risk = query.risk && typeof query.risk === 'object' && !Array.isArray(query.risk) ? query.risk : {};
   const fraudScore = score(pure.fraudScore);
   const riskScore = score(risk.risk_score);
-  // IPQuery 只作明确标记的参考；零风险不等于 IPPure 100 分。
-  const reference = fraudScore === null && riskScore !== null && riskScore > 0;
-  const purity = fraudScore !== null ? Math.round(100 - fraudScore) : reference ? Math.round(100 - riskScore) : null;
-  const dc = pure.isDataCenter === true || risk.is_datacenter === true;
+  // IPQuery 策略风险分不等于纯净度；不再据此补出虚假满分。
+  // 独立 IPure.dev 匿名读取已收录报告；ipapi.is 补充网络类别。
+  let report = {}, network = {};
+  if (exitIP && (fraudScore === null || typeof pure.isResidential !== 'boolean')) {
+    const [alt, net] = await Promise.all([
+      get('IPure report', `https://ipure.dev/api/v1/ip/${encodeURIComponent(exitIP)}`),
+      get('ipapi.is lookup', `https://api.ipapi.is/?q=${encodeURIComponent(exitIP)}`)
+    ]);
+    if (publicIPv4(alt.data?.ip) === exitIP && alt.stale !== true && alt.data.stale !== true &&
+      !alt.error && alt.data.scenarioApplicable !== false) report = alt.data;
+    if (publicIPv4(net.ip) === exitIP && !net.error) network = net;
+  }
+  const altPurity = score(report.risk?.purity);
+  const purity = fraudScore !== null ? Math.round(100 - fraudScore) : altPurity !== null ? Math.round(altPurity) : null;
+  const dc = pure.isDataCenter === true || risk.is_datacenter === true || network.is_datacenter === true || report.usageType === 'hosting' || report.flags?.isHosting === true;
+  const residential = pure.isResidential === true || report.usageType === 'residential';
+  const mobile = risk.is_mobile === true || network.is_mobile === true || report.usageType === 'mobile';
   let property = '未知';
-  if (dc && pure.isResidential === true) property = '冲突';
+  if (dc && residential) property = '冲突';
   else if (dc) property = '机房';
+  else if (mobile) property = '移动';
   else if (pure.isResidential === true) property = '住宅';
+  else if (pure.isResidential === false && residential) property = '冲突';
+  else if (residential) property = '住宅';
   else if (pure.isResidential === false) property = '非住宅';
-  else if (risk.is_mobile === true) property = '移动';
+  else if (network.company?.type === 'isp') property = '运营商';
+  else if (report.usageType === 'business' || network.company?.type === 'business') property = '商用';
+  console.log('[NodeVitals] score source: '+(fraudScore !== null ? 'IPPure' : altPurity !== null ? 'IPure.dev' : 'unavailable')+', IPQuery risk: '+(riskScore === null ? 'unavailable' : riskScore));
   // 低风险必须有真实分数，缺失/错误字段绝不按 0 处理。
-  const scores = [fraudScore, riskScore].filter(n => n !== null);
+  const scores = [fraudScore, riskScore, altPurity === null ? null : 100-altPurity].filter(n => n !== null);
   const highest = scores.length ? Math.max(...scores) : null;
   let riskLevel = '未知';
-  if (risk.is_tor === true || (risk.is_vpn === true && risk.is_proxy === true) || (highest !== null && highest >= 65)) riskLevel = '高';
-  else if (dc || risk.is_vpn === true || risk.is_proxy === true || (highest !== null && highest >= 25)) riskLevel = '中';
+  if (risk.is_tor === true || report.flags?.isTor === true || network.is_tor === true || (risk.is_vpn === true && risk.is_proxy === true) || (highest !== null && highest >= 65)) riskLevel = '高';
+  else if (dc || risk.is_vpn === true || risk.is_proxy === true || report.flags?.isVpn === true || report.flags?.isProxy === true || network.is_vpn || network.is_proxy === true || network.is_abuser === true || (highest !== null && highest >= 25)) riskLevel = '中';
   else if (highest !== null) riskLevel = '低';
   let localGeo = {};
   if (exitIP && typeof ctx.lookupIP === 'function') {
     try { localGeo = ctx.lookupIP(exitIP) || {}; } catch (_) {}
   }
-  const cc = clean(pure.countryCode || query.location?.country_code || query.location?.countryCode || localGeo.country).toUpperCase();
+  const cc = clean(pure.countryCode || query.location?.country_code || query.location?.countryCode || network.location?.country_code || localGeo.country).toUpperCase();
   const region = COUNTRY_ZH[cc] || clean(pure.country || query.location?.country) || '未知';
   const err = failures.find(x => x.name === 'IPPure')?.msg || '';
   const httpError = err.match(/HTTP (\d{3})/);
   const failLabel = httpError ? 'IPPure '+httpError[1] : /timeout|timed out|超时/i.test(err) ? '请求超时' : policy ? '策略/网络异常' : '接口不可用';
-  const country = conflict ? '出口不一致' : !exitIP ? failLabel : backup ? '备用·'+region : cc === 'CN' && policy !== 'DIRECT' ? '中国·检查分流' : region;
+  const country = conflict ? '出口不一致' : !exitIP ? failLabel : region;
   const purityColor = purity === null ? C.muted : purity >= 90 ? C.green : purity >= 80 ? C.pink : C.red;
   const propertyColor = property === '住宅' ? C.green : property === '机房' ? C.red : property === '非住宅' || property === '冲突' ? C.pink : C.muted;
   const riskColor = riskLevel === '高' ? C.red : riskLevel === '中' ? C.pink : riskLevel === '低' ? C.green : C.muted;
-  const countryColor = !exitIP || region === '未知' ? C.muted : backup || (cc === 'CN' && policy !== 'DIRECT') ? C.pink : C.green;
+  const countryColor = !exitIP || region === '未知' ? C.muted : C.green;
   const cards = [
-    {label:reference ? '纯度参考' : '纯度', value: purity === null ? '--' : String(purity), color:purityColor},
+    {label:'纯度', value: purity === null ? '--' : String(purity), color:purityColor},
     {label:'属性', value:property, color:propertyColor},
     {label:'风险', value:riskLevel, color:riskColor}
   ];
@@ -154,7 +172,7 @@ export default async function (ctx) {
     children:[spacer(), text(item.label,cfg.labelSize,'bold',item.color,{maxLines:1,minScale:0.75}),spacer(cfg.gap),text(item.value,cfg.valueSize,'heavy',item.color,{maxLines:1,minScale:0.55}),spacer()]
   });
   const header = (iconSize,titleSize,regionSize) => row([
-    icon('checkmark.shield.fill', exitIP && !backup && fraudScore !== null && property !== '冲突' ? C.green : C.muted, iconSize),spacer(3),text('节点体检',titleSize,'heavy',C.main),spacer(),text(country,regionSize,'heavy',countryColor,{maxLines:1,minScale:0.65})
+    icon('checkmark.shield.fill', exitIP && purity !== null && property !== '冲突' ? C.green : C.muted, iconSize),spacer(3),text('节点体检',titleSize,'heavy',C.main),spacer(),text(country,regionSize,'heavy',countryColor,{maxLines:1,minScale:0.65})
   ],0);
   const ipInline = (label,value,size) => row([text(label,size,'medium',C.muted,{maxLines:1}),spacer(4),text(value,size,'bold',C.main,{maxLines:1,minScale:0.58})],0);
   const centeredBody = (cfg,gap,height) => ({type:'stack',direction:'column',flex:1,children:[spacer(),row(cards.map(x=>buildCard(x,cfg)),gap,{height}),spacer()]});
