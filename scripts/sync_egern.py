@@ -18,6 +18,8 @@ VOICE = 'https://openai.com/chatgpt-voice.json'
 CLAUDE_IP = 'https://platform.claude.com/docs/en/api/ip-addresses.md'
 GOOG = 'https://www.gstatic.com/ipranges/goog.json'
 CLOUD = 'https://www.gstatic.com/ipranges/cloud.json'
+GEMINI_WEB_KEYWORD = 'geminiweb-pa.clients'
+GEMINI_WEB_HOSTS = ('geminiweb-pa.clients.google.com', 'geminiweb-pa.clients6.google.com')
 KEYS = ('domain_set','domain_suffix_set','domain_keyword_set','domain_regex_set',
         'domain_wildcard_set','ip_cidr_set','ip_cidr6_set','asn_set','url_regex_set',
         'user_agent_set','geoip_set')
@@ -122,6 +124,10 @@ def source(name,minimum):
     r=parse(fetch(UPSTREAM+name+'.yaml'),name)
     if count(r)<minimum:
         raise ValueError(f'{name}: upstream incomplete')
+    if name in ('ai', 'proxy', 'google', 'googlefcm') and GEMINI_WEB_KEYWORD in r['domain_keyword_set']:
+        # The upstream substring has no DNS boundary. Keep the two known Google hosts.
+        r['domain_keyword_set'].remove(GEMINI_WEB_KEYWORD)
+        r['domain_set'].update(GEMINI_WEB_HOSTS)
     return r
 
 def root(v,r):
@@ -289,6 +295,12 @@ def validate_required(results):
                for host in hosts if not domain_match(results[name], host)]
     if missing:
         raise ValueError(f'required domain coverage missing: {missing}')
+    for name in ('google', 'other'):
+        if GEMINI_WEB_KEYWORD in results[name]['domain_keyword_set']:
+            raise ValueError(f'{name}: unbounded Gemini Web keyword')
+    for host in GEMINI_WEB_HOSTS:
+        if not domain_match(results['google'], host) or domain_match(results['other'], host):
+            raise ValueError(f'Gemini Web host ownership changed: {host}')
     print('Required host coverage passed:', sum(map(len, POLICY['requiredHosts'].values())))
 
 def guard(name,r,old):
