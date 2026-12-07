@@ -9,6 +9,7 @@ import time
 import urllib.request
 from pathlib import Path
 import yaml
+import routing_hardening as hardening
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / 'Egern/Rules'
@@ -93,6 +94,10 @@ def parse(text,label):
             v=v.strip()
             if k in ('domain_set','domain_suffix_set','domain_keyword_set'):
                 v=v.lower().rstrip('.')
+            if k in ('domain_set','domain_suffix_set') and not hardening.valid_dns(v):
+                raise ValueError(f'{label}: invalid domain {v}')
+            if k in ('domain_regex_set','url_regex_set'):
+                hardening.regex(v)
             if k in IPS:
                 n=ip.ip_network(v,strict=False)
                 if n.version != (4 if k==IPS[0] else 6) or n.prefixlen==0:
@@ -124,27 +129,21 @@ def source(name,minimum):
     r=parse(fetch(UPSTREAM+name+'.yaml'),name)
     if count(r)<minimum:
         raise ValueError(f'{name}: upstream incomplete')
-    if name in ('ai', 'proxy', 'google', 'googlefcm') and GEMINI_WEB_KEYWORD in r['domain_keyword_set']:
-        # The upstream substring has no DNS boundary. Keep the two known Google hosts.
-        r['domain_keyword_set'].remove(GEMINI_WEB_KEYWORD)
-        r['domain_set'].update(GEMINI_WEB_HOSTS)
-    return r
+    return hardening.normalize_feed(name,r)
+
 
 def root(v,r):
     return v==r or v.endswith('.'+r)
 
 def openai(k,v):
-    return k.startswith('domain_') and (any(x in v.lower() for x in ('openai','chatgpt','oaistatic','oaistatsig','oaiusercontent')) or v in ('chat.com','ai.com','sora.com'))
+    return hardening.classify(k,v,POLICY['chatgpt'])
 
 def anthropic(k,v):
-    if not k.startswith('domain_'):
-        return False
-    if k=='domain_keyword_set':
-        return v in ('anthropic','claude')
-    return 'anthropic' in v.lower() or any(root(v,r) for r in ('clau.de','antspace.dev','ant.dev','claude.ai','claude.app','claude.com','claude.dev','claude.new','claude.site','claudemcpclient.com','claudemcpcontent.com','claudepages.dev','claudeusercontent.com'))
+    return hardening.classify(k,v,POLICY['claude'])
 
 def google(k,v):
-    return k.startswith('domain_') and (bool(re.search(r'(^|[.-])(google(?:apis|usercontent)?|gstatic|deepmind|gemini|notebooklm|antigravity|makersuite)([.-]|$)',v,re.I)) or any(root(v,r) for r in ('g.ai','ai.studio','gemma.ai','withgoogle.com','generativeai.google','stitch.withgoogle.com')))
+    return hardening.classify(k,v,POLICY['google'])
+
 
 def ips(values):
     out=empty()
@@ -227,12 +226,8 @@ def covered(k,v,owners):
     r,index=owners
     if v in r[k]:
         return True
-    if k in ('domain_set','domain_suffix_set'):
-        parts=v.split('.')
-        if any('.'.join(parts[i:]) in r['domain_suffix_set'] for i in range(len(parts))):
-            return True
-        if any(w in v for w in r['domain_keyword_set']):
-            return True
+    if k.startswith('domain_'):
+        return hardening.covered_domain(r,k,v)
     if k in IPS:
         n=ip.ip_network(v)
         starts,ranges=index[k]
@@ -246,8 +241,13 @@ def china(k,v):
     return k=='domain_keyword_set' and v in POLICY['cnKeywords']
 
 def other(proxy,ai,owners):
-    idx=owner_index(merge(*owners))
-    return pick(merge(proxy,ai,pin('other')),lambda k,v:not china(k,v) and not covered(k,v,idx))
+    idx=owner_index(merge(*owners[:4]))
+    apple_idx=owner_index(merge(*owners[4:]))
+    pinned=pin('other')
+    return pick(merge(proxy,ai,pinned),lambda k,v:
+                not china(k,v) and not covered(k,v,idx)
+                and (v in pinned[k] or not covered(k,v,apple_idx)))
+
 
 def suffix_covers(suffixes, value, include_self=True):
     parts = value.split('.')
@@ -286,8 +286,8 @@ def compact(r, protected=None):
     return out
 
 def domain_match(r, host):
-    return (host in r['domain_set'] or suffix_covers(r['domain_suffix_set'], host)
-            or any(word in host for word in r['domain_keyword_set']))
+    return hardening.matches(r,host)
+
 
 def validate_required(results):
     """Protect official Claude/Claude Code hosts and shared dependency routing."""
@@ -301,6 +301,7 @@ def validate_required(results):
     for host in GEMINI_WEB_HOSTS:
         if not domain_match(results['google'], host) or domain_match(results['other'], host):
             raise ValueError(f'Gemini Web host ownership changed: {host}')
+    hardening.validate(results,POLICY)
     print('Required host coverage passed:', sum(map(len, POLICY['requiredHosts'].values())))
 
 def guard(name,r,old):
@@ -369,7 +370,7 @@ def main():
     if target in ('all','claude'):
         result['claude']=guard('claude',merge(pin('claude'),pick(ai,anthropic),claude_ip(fetch(CLAUDE_IP))),old['claude'])
     if target in ('all','google'):
-        result['google']=guard('google',merge(source('google',100),source('googlefcm',10),pick(ai,google),pin('google'),google_ip(fetch(GOOG),fetch(CLOUD))),old['google'])
+        result['google']=guard('google',merge(hardening.domain_only(source('google',100)),hardening.domain_only(source('googlefcm',10)),pick(ai,google),pin('google'),google_ip(fetch(GOOG),fetch(CLOUD))),old['google'])
         result['google']['domain_set'].discard('claude.googleapis.com')
         result['google']['domain_suffix_set'].discard('claude.googleapis.com')
     apple=[source(x,5) for x in ('apple','apple-cn','apple-proxy','apple-tv','apns')]

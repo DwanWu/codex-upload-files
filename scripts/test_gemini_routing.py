@@ -36,9 +36,11 @@ class GeminiRoutingTests(unittest.TestCase):
                 with self.subTest(feed=feed):
                     rules = sync.source(feed, 3)
                     self.assertEqual(rules['domain_set'], set(HOSTS))
-                    self.assertEqual(rules['domain_keyword_set'], {KEYWORD + '-beta'})
+                    self.assertEqual(rules['domain_keyword_set'], set())
                     self.assertEqual(rules['domain_suffix_set'], {KEYWORD})
-            self.assertEqual(sync.source('apple', 3), sync.parse(fixture, 'apple'))
+            apple = sync.parse(fixture, 'apple')
+            apple['domain_keyword_set'].clear()
+            self.assertEqual(sync.source('apple', 3), apple)
 
     def test_existing_owners_cover_converted_hosts_during_partial_sync(self):
         with patch.object(sync, 'fetch', return_value='domain_keyword_set:\n- ' + KEYWORD):

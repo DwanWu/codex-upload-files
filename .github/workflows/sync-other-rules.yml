@@ -9,6 +9,9 @@ on:
     paths:
       - 'scripts/sync_egern.py'
       - 'scripts/egern-policy.json'
+      - 'scripts/routing_hardening.py'
+      - 'scripts/test_routing_hardening.py'
+      - 'scripts/test_gemini_routing.py'
       - '.github/workflows/sync-chatgpt-voice.yml'
       - '.github/workflows/sync-claude-rules.yml'
       - '.github/workflows/sync-google-rules.yml'
@@ -43,7 +46,12 @@ jobs:
           for attempt in 1 2 3; do
             git fetch origin main
             git reset --hard origin/main
-            python scripts/sync_egern.py all
+            python -B scripts/sync_egern.py test
+            python -B scripts/test_gemini_routing.py
+            python -B scripts/test_routing_hardening.py
+            python -B scripts/sync_egern.py all
+            python -B scripts/test_gemini_routing.py
+            python -B scripts/test_routing_hardening.py
             git add -- Egern/Rules/chatgpt.yaml Egern/Rules/claude.yaml Egern/Rules/google.yaml Egern/Rules/other.yaml
             if git diff --cached --quiet; then
               echo 'No changes.'
