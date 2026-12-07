@@ -2,6 +2,7 @@
 """Fetch, validate and rebuild Egern rule sets; never execute upstream content."""
 import argparse
 import bisect
+import hashlib
 import ipaddress as ip
 import json
 import re
@@ -312,6 +313,34 @@ def guard(name,r,old):
     print(f'{name}: equivalence-checked compaction {count(r)} -> {count(optimized)}')
     return optimized
 
+def legacy_google_snapshot():
+    """Allow the one-time migration only from the verified pre-migration Git blob."""
+    raw = (RULES/'google.yaml').read_bytes()
+    digest = hashlib.sha1(f'blob {len(raw)}\0'.encode('ascii')+raw).hexdigest()
+    return digest == 'b1ecef9fea088e7931e5a258fcd4cd2fdccd57b3'
+
+def guard_google(r, old, official):
+    """Validate official IP source migration separately from unrelated rule-count loss."""
+    optimized = compact(r, pin('google'))
+    previous = compact(old, pin('google'))
+    migration = legacy_google_snapshot()
+    for key, version in zip(IPS, (4,6)):
+        if not official[key] or intervals(optimized[key],version)!=intervals(official[key],version):
+            raise ValueError(f'google: {key} does not match the official IP union')
+        if not migration and len(optimized[key]) < max(1,len(previous[key])//2):
+            raise ValueError(f'google: suspicious {key} count {len(previous[key])} -> {len(optimized[key])}')
+    before = count(hardening.domain_only(previous))
+    after = count(hardening.domain_only(optimized))
+    if after < max(5,before//2):
+        raise ValueError(f'google: suspicious domain count {before} -> {after}')
+    if migration:
+        print('google: verified one-time official IP source migration',
+              {k:(len(previous[k]),len(optimized[k])) for k in IPS})
+    elif count(optimized)<max(5,count(previous)//2):
+        raise ValueError(f'google: suspicious compacted rule count {count(previous)} -> {count(optimized)}')
+    print(f'google: equivalence-checked compaction {count(r)} -> {count(optimized)}')
+    return optimized
+
 def render(name,r):
     # JSON strings are valid YAML scalars, including quoted IPv6 and regex.
     lines=['# '+LABELS[name]+' routing rules for Egern','# '+NOTES[name],
@@ -370,7 +399,8 @@ def main():
     if target in ('all','claude'):
         result['claude']=guard('claude',merge(pin('claude'),pick(ai,anthropic),claude_ip(fetch(CLAUDE_IP))),old['claude'])
     if target in ('all','google'):
-        result['google']=guard('google',merge(hardening.domain_only(source('google',100)),hardening.domain_only(source('googlefcm',10)),pick(ai,google),pin('google'),google_ip(fetch(GOOG),fetch(CLOUD))),old['google'])
+        official_google=google_ip(fetch(GOOG),fetch(CLOUD))
+        result['google']=guard_google(merge(hardening.domain_only(source('google',100)),hardening.domain_only(source('googlefcm',10)),pick(ai,google),pin('google'),official_google),old['google'],official_google)
         result['google']['domain_set'].discard('claude.googleapis.com')
         result['google']['domain_suffix_set'].discard('claude.googleapis.com')
     apple=[source(x,5) for x in ('apple','apple-cn','apple-proxy','apple-tv','apns')]

@@ -15,3 +15,5 @@ Egern priority: Apple AI / Claude / ChatGPT / Google before Other; broad parent 
 ## Strict DNS boundaries (2026-12-07)
 
 Substring keyword rules are removed. Unknown keyword-only domains follow existing client fallback. Apple AI remains unchanged; Apple exclusions use concrete rules only. Google IPs on successful sync use the official goog.json minus cloud.json. Initial IP sets are unchanged. Run `python -B scripts/sync_egern.py test`, `python -B scripts/test_gemini_routing.py`, and `python -B scripts/test_routing_hardening.py` before publication. NodeVitals remains Other; Claude precedes Google, and Other is last.
+
+The first official-only Google IP refresh may remove many third-party/cloud prefixes. The migration exception applies only to the exact audited legacy Google rule blob; the domain-count guard, official IP union verification and subsequent per-family drop guards remain enabled. No other group's count protection changes.

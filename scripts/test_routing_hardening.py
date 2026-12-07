@@ -80,5 +80,22 @@ class RoutingTests(unittest.TestCase):
         r=fix.merge({'domain_suffix_set':['google.com'],'ip_cidr_set':['192.0.2.0/24'],'domain_keyword_set':['google'],'domain_regex_set':['google']})
         self.assertEqual(fix.domain_only(r),fix.merge({'domain_suffix_set':['google.com']}))
 
+    def test_google_source_migration_guard(self):
+        old=sync.merge(sync.pin('google'),sync.ips(
+            [f'192.0.2.{i}/32' for i in range(0,32,2)]+
+            [f'2001:db8::{i:x}/128' for i in range(0,32,2)]))
+        official=sync.ips(['192.0.2.0/32','2001:db8::/128'])
+        candidate=sync.merge(sync.pin('google'),official)
+        with patch.object(sync,'legacy_google_snapshot',return_value=True):
+            got=sync.guard_google(candidate,old,official)
+            for k in fix.IPS:
+                self.assertEqual(got[k],official[k])
+            poisoned=sync.merge(candidate,sync.ips(['192.0.2.9/32']))
+            with self.assertRaises(ValueError):
+                sync.guard_google(poisoned,old,official)
+        with patch.object(sync,'legacy_google_snapshot',return_value=False):
+            with self.assertRaises(ValueError):
+                sync.guard_google(candidate,old,official)
+
 if __name__=='__main__':
     unittest.main(verbosity=2)
