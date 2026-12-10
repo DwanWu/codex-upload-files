@@ -1,6 +1,6 @@
 /**
- * 节点纯净度 · CDNPing
- * Build: 20261210-cdnping-1
+ * 节点体检 · CDNPing
+ * Build: 20261210-cdnping-ui-2
  *
  * An independent Egern widget. The score comes exclusively from CDNPing's
  * verified /api/ip/{IPv4} response: Math.round(100 - intel.risk).
@@ -15,7 +15,7 @@
  * https://egernapp.com/zh-CN/docs/javascript-api/
  */
 
-const BUILD = '20261210-cdnping-1';
+const BUILD = '20261210-cdnping-ui-2';
 const POLICY = 'other';
 const REQUEST_TIMEOUT_MS = 40000;
 const REFRESH_MS = 30 * 60 * 1000;
@@ -38,12 +38,25 @@ function failure(code) {
   return error;
 }
 
-export function publicIPv4(value) {
+function ipv4(value) {
   if (typeof value !== 'string') return '';
   const ip = value.trim();
   const parts = ip.split('.');
   if (parts.length !== 4 || !parts.every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)) return '';
-  const [a, b, c] = parts.map(Number);
+  return ip;
+}
+
+export function readLocalIPv4(ctx) {
+  try {
+    const ip = ipv4(ctx?.device?.ipv4?.address);
+    return ip && ip !== '0.0.0.0' ? ip : '';
+  } catch (_) { return ''; }
+}
+
+export function publicIPv4(value) {
+  const ip = ipv4(value);
+  if (!ip) return '';
+  const [a, b, c] = ip.split('.').map(Number);
   if (a === 0 || a === 10 || a === 127 || a >= 224 ||
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
@@ -68,6 +81,22 @@ const COUNTRY_NAMES = Object.freeze({
 
 function levelOf(purity) {
   return purity >= 90 ? '纯净' : purity >= 70 ? '较纯净' : purity >= 40 ? '一般' : '高风险';
+}
+
+function riskLabelOf(purity) {
+  return purity >= 90 ? '低' : purity >= 70 ? '较低' : purity >= 40 ? '中' : '高';
+}
+
+function propertyOf(type) {
+  // CDNPing's own TYPE table maps intel.type='isp' to 家庭宽带.
+  // The free-text intel.isp / organization fields are never residential proof.
+  switch (type) {
+    case 'isp': return '住宅';
+    case 'hosting': return '机房';
+    case 'mobile': return '移动';
+    case 'tor': return 'Tor';
+    default: return '未知';
+  }
 }
 
 function checkedAt(ms) {
@@ -117,9 +146,11 @@ export function parseCDNPingReport(payload, expectedIP, checkedAtMs = Date.now()
     }));
   const purityRaw = 100 - intel.risk;
   const purity = Math.round(purityRaw);
+  const networkType = clean(intel.type, 40).toLowerCase();
   return {
     status: unavailable ? 'partial' : 'ok',
     ip, purity, risk: intel.risk, level: levelOf(purityRaw),
+    networkType, property: propertyOf(networkType), riskLabel: riskLabelOf(purityRaw),
     country, countryName,
     organization: clean(intel.asOrg || intel.isp, 120),
     signals,
@@ -170,6 +201,7 @@ async function request(ctx, url, asText = false) {
 
 export async function loadReport(ctx, now = Date.now) {
   let ip = '';
+  const localIP = readLocalIPv4(ctx);
   try {
     try {
       const reply = await request(ctx, URLS.ip);
@@ -180,12 +212,13 @@ export async function loadReport(ctx, now = Date.now) {
       if (!ip) throw failure('INVALID_IP');
     }
     const payload = await request(ctx, URLS.report + encodeURIComponent(ip));
-    return parseCDNPingReport(payload, ip, now());
+    return { ...parseCDNPingReport(payload, ip, now()), localIP };
   } catch (error) {
     const errorCode = normalizedError(error);
     console.log('[NodePurity] ' + BUILD + ' policy=' + POLICY + ' error=' + errorCode);
     return {
       status: 'error', ip, purity: null, risk: null, level: '暂不可用',
+      localIP, networkType: '', property: '未知', riskLabel: '未知',
       country: '', countryName: '地区未知', organization: '', signals: [],
       coverage: { available: 0, total: 0, flagged: 0, unavailable: 0 },
       source: 'cdnping', checkedAt: checkedAt(now()), errorCode
@@ -194,28 +227,32 @@ export async function loadReport(ctx, now = Date.now) {
 }
 
 const C = Object.freeze({
-  background: { light: '#F5F6F8', dark: '#17191C' },
-  card: { light: '#FFFFFF', dark: '#24272C' },
-  ink: { light: '#182330', dark: '#F5F7FA' },
-  muted: { light: '#6D7885', dark: '#A2ADBA' },
-  divider: { light: '#E2E7EB', dark: '#343B43' },
-  green: { light: '#147D64', dark: '#56D6AB' },
+  background: [
+    { light: '#FAFAFA', dark: '#1C1C1E' },
+    { light: '#EFEFF4', dark: '#111113' }
+  ],
+  card: { light: '#FFFFFF', dark: '#2C2C2E' },
+  ink: { light: '#1C1C1E', dark: '#F2F2F7' },
+  muted: { light: '#8E8E93', dark: '#9A9A9F' },
+  green: { light: '#1E7E44', dark: '#30D158' },
   blue: { light: '#2677B8', dark: '#80BCF1' },
   amber: { light: '#A96C12', dark: '#F1BE62' },
-  red: { light: '#B9424C', dark: '#FF8B91' }
+  red: { light: '#C0392B', dark: '#FF453A' }
 });
 const text = (value, size, weight = 'regular', color = C.ink, options = {}) => ({
   type: 'text', text: String(value), font: { size, weight }, textColor: color,
-  maxLines: 1, minScale: 0.7, ...options
+  maxLines: 1, minScale: 0.65, ...options
 });
 const stack = (direction, children, options = {}) => ({
   type: 'stack', direction, children, ...options
+});
+const row = (children, gap = 0, options = {}) => stack('row', children, {
+  alignItems: 'center', gap, ...options
 });
 const spacer = length => length === undefined ? { type: 'spacer' } : { type: 'spacer', length };
 const icon = (name, color, size) => ({
   type: 'image', src: 'sf-symbol:' + name, color, width: size, height: size
 });
-const line = () => stack('row', [spacer()], { height: 1, backgroundColor: C.divider });
 
 function errorLabel(code) {
   if (code === 'TIMEOUT') return '查询超时，稍后刷新';
@@ -228,104 +265,78 @@ function errorLabel(code) {
   return '查询失败，请检查 Other';
 }
 
-function timeLabel(iso) {
-  const timestamp = Date.parse(iso);
-  if (!Number.isFinite(timestamp)) return '本次检测';
-  return new Date(timestamp + 8 * 60 * 60 * 1000).toISOString().slice(11, 16) + ' 更新';
-}
-
 export function renderWidget(report, family = 'systemMedium', nowMs = Date.now()) {
   const small = String(family).toLowerCase().includes('small');
   const large = /large/i.test(String(family));
   const valid = typeof report.purity === 'number' && Number.isFinite(report.purity) &&
     report.purity >= 0 && report.purity <= 100 && report.status !== 'error';
-  // CDNPing rounds the displayed number, but chooses the band before rounding.
+  // Keep CDNPing's four original bands; round the displayed number only.
   const bandScore = typeof report.risk === 'number' && Number.isFinite(report.risk)
     ? 100 - report.risk : report.purity;
-  const color = !valid ? C.muted : bandScore >= 90 ? C.green :
+  const scoreColor = !valid ? C.muted : bandScore >= 90 ? C.green :
     bandScore >= 70 ? C.blue : bandScore >= 40 ? C.amber : C.red;
-  const value = valid ? String(report.purity) : '--';
-  const label = valid ? report.level : '暂不可用';
+  const property = valid ? propertyOf(report.networkType) : '未知';
+  const propertyColor = !valid || property === '未知' ? C.muted :
+    property === 'Tor' ? C.red : property === '机房' ? C.amber : C.green;
+  const riskLabel = valid ? riskLabelOf(bandScore) : '未知';
   const ip = publicIPv4(report.ip);
-  const reportUrl = ip ? URLS.page + '/' + ip : URLS.page;
+  const localIP = ipv4(report.localIP);
+  const country = valid ? (clean(report.countryName, 30) || '地区未知') : '暂不可用';
+  const countryColor = valid && country !== '地区未知' ? C.green : C.muted;
   const coverage = report.coverage || { available: 0, total: 0, unavailable: 0 };
-  const note = valid
-    ? (coverage.available + '/' + coverage.total + ' 来源返回')
-    : errorLabel(report.errorCode);
-  const pill = stack('row', [text(label, small ? 11 : 12, 'semibold', color)], {
-    padding: [4, 8], alignItems: 'center',
-    backgroundColor: C.card, borderRadius: 7
-  });
-  const header = stack('row', [
-    icon('shield.lefthalf.filled', color, small ? 13 : 15),
-    text(small ? '纯净度' : '节点纯净度', small ? 12 : 14, 'semibold'),
+  const partial = valid && (report.status === 'partial' || coverage.unavailable > 0);
+  const note = !valid ? errorLabel(report.errorCode) : partial
+    ? '数据未齐 · ' + coverage.available + '/' + coverage.total : '';
+  const cfg = small
+    ? { padding: 12, icon: 14, title: 13, country: 10, radius: 10,
+        cardPadding: [7, 2], label: 9, value: 14, cardGap: 3, gap: 6, height: 62, footer: 7, note: 8 }
+    : large
+      ? { padding: 16, icon: 18, title: 17, country: 14, radius: 14,
+          cardPadding: [16, 6], label: 14, value: 28, cardGap: 8, gap: 12, height: 140, footer: 11, note: 10 }
+      : { padding: 13, icon: 16, title: 15, country: 12, radius: 12,
+          cardPadding: [11, 5], label: 11, value: 21, cardGap: 4, gap: 8, height: 78, footer: 9, note: 9 };
+  const cards = [
+    { label: '纯度', value: valid ? String(report.purity) : '--', color: scoreColor },
+    { label: '属性', value: property, color: propertyColor },
+    { label: '风险', value: riskLabel, color: scoreColor }
+  ];
+  const buildCard = item => stack('column', [
     spacer(),
-    text('CDNPING', small ? 8 : 10, 'semibold', C.muted)
-  ], { gap: 5, alignItems: 'center' });
-  let content;
-  if (small) {
-    content = [
-      header,
-      spacer(),
-      stack('row', [
-        text(value, 43, 'bold', color, { minScale: 0.8 }),
-        text('/100', 11, 'regular', C.muted)
-      ], { gap: 3, alignItems: 'center' }),
-      stack('row', [pill, spacer(), text(valid ? report.countryName : 'IPv4', 10, 'regular', C.muted)], { alignItems: 'center' }),
-      spacer(),
-      text(ip || '等待出口 IP', 11, 'medium', C.ink),
-      text(valid ? note : errorLabel(report.errorCode), 9, 'regular', C.muted)
-    ];
-  } else {
-    const scoreColumn = stack('column', [
-      stack('row', [
-        text(value, large ? 48 : 51, 'bold', color, { minScale: 0.85 }),
-        text('/100', 12, 'regular', C.muted)
-      ], { gap: 3, alignItems: 'center' }),
-      pill
-    ], { width: large ? 122 : 119, gap: 3, alignItems: 'start' });
-    const details = stack('column', [
-      text(valid ? report.countryName : '本次检测', large ? 18 : 16, 'semibold'),
-      text(ip || '未取得出口 IPv4', large ? 15 : 13, 'medium', C.ink),
-      text(note, 11, 'regular', C.muted, { maxLines: 2, minScale: 0.8 })
-    ], { flex: 1, gap: 7, alignItems: 'start' });
-    content = [
-      header,
-      spacer(large ? 8 : 6),
-      stack('row', [scoreColumn, details], { gap: 12, alignItems: 'center' })
-    ];
-    if (large) {
-      content.push(spacer(7), line(), spacer(7));
-      if (valid) {
-        content.push(text('扣分依据', 11, 'semibold', C.muted), spacer(4));
-        const signals = Array.isArray(report.signals) ? report.signals.slice(0, 3) : [];
-        if (signals.length) {
-          for (const item of signals) content.push(stack('row', [
-            text(item.label, 11, 'regular', C.ink, { flex: 1 }),
-            text('−' + String(item.weight), 11, 'semibold', C.red)
-          ], { gap: 8, alignItems: 'center', padding: [1, 0] }));
-        } else {
-          content.push(text('已返回的数据中未列出扣分项', 12, 'regular', C.muted));
-        }
-        if (coverage.unavailable) content.push(spacer(4),
-          text(coverage.unavailable + ' 个来源暂未返回', 10, 'regular', C.muted));
-      } else {
-        content.push(text(errorLabel(report.errorCode), 15, 'semibold', C.muted),
-          spacer(8), text('本次没有可用分数', 12, 'regular', C.muted));
-      }
-    }
-    content.push(spacer(), line(), spacer(7), stack('row', [
-      text('IPv4 · Other', 10, 'medium', C.muted), spacer(),
-      text(timeLabel(report.checkedAt), 10, 'regular', C.muted)
-    ], { alignItems: 'center' }));
-  }
+    text(item.label, cfg.label, 'bold', item.color, { textAlign: 'center', minScale: 0.75 }),
+    spacer(cfg.cardGap),
+    text(item.value, cfg.value, 'heavy', item.color, { textAlign: 'center', minScale: 0.55 }),
+    spacer()
+  ], { alignItems: 'center', flex: 1, height: cfg.height,
+    backgroundColor: C.card, borderRadius: cfg.radius, padding: cfg.cardPadding });
+  const header = row([
+    icon(valid && !partial && bandScore >= 70 ? 'checkmark.shield.fill' : 'shield.lefthalf.filled',
+      valid ? scoreColor : C.muted, cfg.icon),
+    spacer(3), text('节点体检', cfg.title, 'heavy'), spacer(),
+    text(country, cfg.country, 'heavy', countryColor, { minScale: 0.55 })
+  ]);
+  const bodyChildren = [spacer(), row(cards.map(buildCard), cfg.gap, { height: cfg.height })];
+  if (note) bodyChildren.push(spacer(small ? 3 : 5),
+    row([spacer(), text(note, cfg.note, 'medium', C.muted), spacer()]));
+  bodyChildren.push(spacer());
+  const body = stack('column', bodyChildren, { flex: 1, alignItems: 'start' });
+  const ipInline = (label, value) => row([
+    text(label, cfg.footer, 'medium', C.muted), spacer(4),
+    text(value, cfg.footer, 'bold', C.ink, { minScale: 0.58 })
+  ]);
+  const localLine = ipInline('内网 IP', localIP && localIP !== '0.0.0.0' ? localIP : '未知');
+  const exitLine = ipInline('出口 IP', ip || '获取失败');
+  const footer = small
+    ? stack('column', [localLine, exitLine], { gap: 3, alignItems: 'start' })
+    : row([localLine, spacer(), exitLine]);
   return {
-    type: 'widget',
-    backgroundColor: C.background,
-    padding: small || large ? 14 : 16,
-    url: reportUrl,
+    type: 'widget', padding: cfg.padding,
+    backgroundGradient: {
+      type: 'linear', colors: C.background,
+      startPoint: { x: 0, y: 0 }, endPoint: { x: 1, y: 1 }
+    },
+    url: ip ? URLS.page + '/' + ip : URLS.page,
     refreshAfter: new Date(nowMs + REFRESH_MS).toISOString(),
-    children: content
+    children: [header, body, footer]
   };
 }
 
