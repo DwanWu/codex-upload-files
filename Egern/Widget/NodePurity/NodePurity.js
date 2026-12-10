@@ -1,6 +1,6 @@
 /**
- * 节点体检 · CDNPing
- * Build: 20261210-cdnping-ui-2
+ * 节点检查 · CDNPing
+ * Build: 20261210-cdnping-name-3
  *
  * An independent Egern widget. The score comes exclusively from CDNPing's
  * verified /api/ip/{IPv4} response: Math.round(100 - intel.risk).
@@ -15,7 +15,7 @@
  * https://egernapp.com/zh-CN/docs/javascript-api/
  */
 
-const BUILD = '20261210-cdnping-ui-2';
+const BUILD = '20261210-cdnping-name-3';
 const POLICY = 'other';
 const REQUEST_TIMEOUT_MS = 40000;
 const REFRESH_MS = 30 * 60 * 1000;
@@ -311,7 +311,7 @@ export function renderWidget(report, family = 'systemMedium', nowMs = Date.now()
   const header = row([
     icon(valid && !partial && bandScore >= 70 ? 'checkmark.shield.fill' : 'shield.lefthalf.filled',
       valid ? scoreColor : C.muted, cfg.icon),
-    spacer(3), text('节点体检', cfg.title, 'heavy'), spacer(),
+    spacer(3), text('节点检查', cfg.title, 'heavy'), spacer(),
     text(country, cfg.country, 'heavy', countryColor, { minScale: 0.55 })
   ]);
   const bodyChildren = [spacer(), row(cards.map(buildCard), cfg.gap, { height: cfg.height })];

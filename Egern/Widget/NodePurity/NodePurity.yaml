@@ -1,14 +1,14 @@
-# 节点纯净度 · CDNPing / IPv4 / Other
-name: "节点纯净度·CDNPing"
+# 节点检查 · CDNPing / IPv4 / Other
+name: "节点检查"
 description: ""
 auto_update:
   interval: 1800
 scriptings:
   - generic:
-      name: "节点纯净度·CDNPing"
-      script_url: https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Widget/NodePurity/NodePurity.js?rev=20261210-cdnping-ui-2
+      name: "节点检查"
+      script_url: https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Widget/NodePurity/NodePurity.js?rev=20261210-cdnping-name-3
       timeout: 130
       update_interval: 1800
 widgets:
-  - name: "节点纯净度·CDNPing"
-    script_name: "节点纯净度·CDNPing"
+  - name: "节点检查"
+    script_name: "节点检查"

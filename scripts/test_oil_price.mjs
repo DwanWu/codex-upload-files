@@ -47,7 +47,7 @@ const offline=await api.oilData(mock("systemMedium",false),now);
 assert.equal(offline.status,"缓存");assert.equal(offline.current.p95.price,8.71);
 for(const family of ["systemSmall","systemMedium","systemLarge"]){
   const widget=await api.render(mock(family,false),now);
-  assert.equal(widget.type,"widget");assert.ok(Array.isArray(widget.children));assert.ok(JSON.stringify(widget).includes('"text":"每日油价"'));assert.ok(!JSON.stringify(widget).includes('"text":"广东油价"'));
+  assert.equal(widget.type,"widget");assert.ok(Array.isArray(widget.children));assert.ok(JSON.stringify(widget).includes('"text":"广东油价"'));assert.ok(!JSON.stringify(widget).includes('"text":"每日油价"'));
   assert.ok(Number.isFinite(Date.parse(widget.refreshAfter)));
 }
 
