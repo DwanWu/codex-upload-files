@@ -1,10 +1,10 @@
 /**
  * 节点检查 · CDNPing
- * Build: 20261210-cdnping-quiet-4
+ * Build: 20261210-cdnping-ipv6-5
  *
  * An independent Egern widget. The score comes exclusively from CDNPing's
- * verified /api/ip/{IPv4} response: Math.round(100 - intel.risk).
- * ipify/IPinfo only identify the selected policy's IPv4; neither supplies scores.
+ * verified /api/ip/{IP} response: Math.round(100 - intel.risk).
+ * ipify/IPinfo identify this run's IPv4 or IPv6 egress; neither supplies scores.
  * Uses the user's existing "other" policy. Never retries through DIRECT.
  * No persistent result cache, browser fingerprint, DNS or WebRTC test.
  *
@@ -13,16 +13,20 @@
  * https://cdnping.org/api/ip/8.8.8.8
  * https://cdnping.org/methodology
  * https://egernapp.com/zh-CN/docs/javascript-api/
+ * https://www.ipify.org/
+ * https://community.ipinfo.io/t/overview-of-ipinfo-api-endpoints/6910
+ * https://www.rfc-editor.org/rfc/rfc5952.html
+ * https://www.iana.org/assignments/iana-ipv6-special-registry/
  */
 
-const BUILD = '20261210-cdnping-quiet-4';
+const BUILD = '20261210-cdnping-ipv6-5';
 const POLICY = 'other';
 const REQUEST_TIMEOUT_MS = 40000;
 const REFRESH_MS = 30 * 60 * 1000;
 const MAX_RESPONSE_CHARS = 262144;
 const URLS = Object.freeze({
-  ip: 'https://api.ipify.org?format=json',
-  ipBackup: 'https://v4.api.ipinfo.io/ip',
+  ip: 'https://api64.ipify.org?format=json',
+  ipBackup: 'https://api.ipinfo.io/ip',
   report: 'https://cdnping.org/api/ip/',
   page: 'https://cdnping.org/ip'
 });
@@ -69,6 +73,68 @@ export function publicIPv4(value) {
   return ip;
 }
 
+function ipv6Groups(value) {
+  if (typeof value !== 'string') return null;
+  let ip = value.trim().toLowerCase();
+  // An address is required, not a URL, CIDR, scoped interface or host:port.
+  if (!ip || ip.length > 45 || /[^0-9a-f:.]/.test(ip)) return null;
+  if (ip.includes('.')) {
+    const colon = ip.lastIndexOf(':');
+    if (colon < 0) return null;
+    const tail = ipv4(ip.slice(colon + 1));
+    if (!tail) return null;
+    const parts = tail.split('.').map(Number);
+    ip = ip.slice(0, colon + 1) + ((parts[0] << 8) | parts[1]).toString(16) +
+      ':' + ((parts[2] << 8) | parts[3]).toString(16);
+  }
+  const halves = ip.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  if (![...left, ...right].every(part => /^[0-9a-f]{1,4}$/.test(part))) return null;
+  if (halves.length === 1 ? left.length !== 8 : left.length + right.length >= 8) return null;
+  const groups = left.map(part => parseInt(part, 16));
+  if (halves.length === 2) groups.push(...Array(8 - left.length - right.length).fill(0));
+  groups.push(...right.map(part => parseInt(part, 16)));
+  return groups;
+}
+
+function canonicalIPv6(groups) {
+  let start = -1, length = 1;
+  for (let i = 0; i < groups.length;) {
+    if (groups[i] !== 0) { i++; continue; }
+    let end = i + 1;
+    while (end < groups.length && groups[end] === 0) end++;
+    // RFC 5952: longest zero run, leftmost tie, never compress just one zero.
+    if (end - i > length) { start = i; length = end - i; }
+    i = end;
+  }
+  const parts = groups.map(part => part.toString(16));
+  return start < 0 ? parts.join(':') :
+    parts.slice(0, start).join(':') + '::' + parts.slice(start + length).join(':');
+}
+
+export function publicIPv6(value) {
+  const groups = ipv6Groups(value);
+  if (!groups) return '';
+  const [a, b, c] = groups;
+  // Intentionally limit egress identities to current GUA space (2000::/3).
+  // This rejects local, mapped, multicast and translation-only identities.
+  if ((a & 0xe000) !== 0x2000) return '';
+  if ((a === 0x2001 && b === 0x0db8) ||
+      (a === 0x3fff && b < 0x1000) || a === 0x3ffe || a === 0x2002) return '';
+  // IANA's 2001::/23 is protocol space. Retain its explicitly global entries;
+  // reject benchmarking, old ORCHID, Teredo and otherwise reserved subranges.
+  if (a === 0x2001 && b < 0x0200) {
+    const anycast = b === 1 && groups.slice(2, 7).every(part => part === 0) &&
+      groups[7] >= 1 && groups[7] <= 3;
+    const global = anycast || b === 3 || (b === 4 && c === 0x0112) ||
+      (b >= 0x0020 && b <= 0x003f);
+    if (!global) return '';
+  }
+  return canonicalIPv6(groups);
+}
+
 const COUNTRY_NAMES = Object.freeze({
   US: '美国', CA: '加拿大', JP: '日本', SG: '新加坡', HK: '中国香港',
   MO: '中国澳门', TW: '中国台湾', CN: '中国', KR: '韩国',
@@ -110,9 +176,10 @@ export function parseCDNPingReport(payload, expectedIP, checkedAtMs = Date.now()
   }
   const intel = payload.intel;
   if (intel.error || intel.degraded === true || intel.stale === true) throw failure('INVALID_RESPONSE');
-  const requested = publicIPv4(expectedIP);
-  const ip = publicIPv4(intel.ip);
-  if (!requested || !ip || intel.version !== 4) throw failure('INVALID_IP');
+  const requested = publicIPv4(expectedIP) || publicIPv6(expectedIP);
+  const version = requested.includes(':') ? 6 : 4;
+  const ip = version === 6 ? publicIPv6(intel.ip) : publicIPv4(intel.ip);
+  if (!requested || !ip || intel.version !== version) throw failure('INVALID_IP');
   if (ip !== requested) throw failure('IP_MISMATCH');
   if (typeof intel.risk !== 'number' || !Number.isFinite(intel.risk) || intel.risk < 0 || intel.risk > 100) {
     throw failure('INVALID_SCORE');
@@ -148,6 +215,7 @@ export function parseCDNPingReport(payload, expectedIP, checkedAtMs = Date.now()
   const purity = Math.round(purityRaw);
   const networkType = clean(intel.type, 40).toLowerCase();
   return {
+    version,
     status: unavailable ? 'partial' : 'ok',
     ip, purity, risk: intel.risk, level: levelOf(purityRaw),
     networkType, property: propertyOf(networkType), riskLabel: riskLabelOf(purityRaw),
@@ -201,23 +269,28 @@ async function request(ctx, url, asText = false) {
 
 export async function loadReport(ctx, now = Date.now) {
   let ip = '';
+  let version = 0;
   const localIP = readLocalIPv4(ctx);
   try {
     try {
       const reply = await request(ctx, URLS.ip);
-      ip = publicIPv4(reply.ip);
+      ip = publicIPv4(reply.ip) || publicIPv6(reply.ip);
       if (!ip) throw failure('INVALID_IP');
     } catch (_) {
-      ip = publicIPv4(await request(ctx, URLS.ipBackup, true));
+      const reply = await request(ctx, URLS.ipBackup, true);
+      ip = publicIPv4(reply) || publicIPv6(reply);
       if (!ip) throw failure('INVALID_IP');
     }
-    const payload = await request(ctx, URLS.report + encodeURIComponent(ip));
+    version = ip.includes(':') ? 6 : 4;
+    // A normalized address contains only digits, hex, dots or colons; CDNPing's
+    // public client also places IPv6 colons directly in this URL path segment.
+    const payload = await request(ctx, URLS.report + ip);
     return { ...parseCDNPingReport(payload, ip, now()), localIP };
   } catch (error) {
     const errorCode = normalizedError(error);
-    console.log('[NodePurity] ' + BUILD + ' policy=' + POLICY + ' error=' + errorCode);
+    console.log('[NodePurity] ' + BUILD + ' policy=' + POLICY + ' ipVersion=' + version + ' error=' + errorCode);
     return {
-      status: 'error', ip, purity: null, risk: null, level: '暂不可用',
+      version, status: 'error', ip, purity: null, risk: null, level: '暂不可用',
       localIP, networkType: '', property: '未知', riskLabel: '未知',
       country: '', countryName: '地区未知', organization: '', signals: [],
       coverage: { available: 0, total: 0, flagged: 0, unavailable: 0 },
@@ -268,7 +341,8 @@ export function renderWidget(report, family = 'systemMedium', nowMs = Date.now()
   const propertyColor = !valid || property === '未知' ? C.muted :
     property === 'Tor' ? C.red : property === '机房' ? C.amber : C.green;
   const riskLabel = valid ? riskLabelOf(bandScore) : '未知';
-  const ip = publicIPv4(report.ip);
+  const ip = publicIPv4(report.ip) || publicIPv6(report.ip);
+  const isIPv6 = ip.includes(':');
   const localIP = ipv4(report.localIP);
   const country = valid ? (clean(report.countryName, 30) || '地区未知') : '--';
   const countryColor = valid && country !== '地区未知' ? C.green : C.muted;
@@ -304,13 +378,14 @@ export function renderWidget(report, family = 'systemMedium', nowMs = Date.now()
   const body = stack('column', [
     spacer(), row(cards.map(buildCard), cfg.gap, { height: cfg.height }), spacer()
   ], { flex: 1, alignItems: 'start' });
-  const ipInline = (label, value) => row([
+  const ipInline = (label, value, options = {}) => row([
     text(label, cfg.footer, 'medium', C.muted), spacer(4),
-    text(value, cfg.footer, 'bold', C.ink, { minScale: 0.58 })
+    text(value, cfg.footer, 'bold', C.ink, { minScale: 0.58, ...options })
   ]);
   const localLine = ipInline('内网 IP', localIP && localIP !== '0.0.0.0' ? localIP : '未知');
-  const exitLine = ipInline('出口 IP', ip || '--');
-  const footer = small
+  const exitLine = ipInline('出口 IP', ip || '--', isIPv6
+    ? { flex: 1, maxLines: small ? 2 : 1, minScale: 0.75 } : {});
+  const footer = small || isIPv6
     ? stack('column', [localLine, exitLine], { gap: 3, alignItems: 'start' })
     : row([localLine, spacer(), exitLine]);
   return {
