@@ -6,7 +6,7 @@ auto_update:
 scriptings:
   - generic:
       name: "节点检查"
-      script_url: https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Widget/NodePurity/NodePurity.js?rev=20261210-cdnping-name-3
+      script_url: https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Widget/NodePurity/NodePurity.js?rev=20261210-cdnping-quiet-4
       timeout: 130
       update_interval: 1800
 widgets:

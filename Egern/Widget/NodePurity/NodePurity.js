@@ -1,6 +1,6 @@
 /**
  * 节点检查 · CDNPing
- * Build: 20261210-cdnping-name-3
+ * Build: 20261210-cdnping-quiet-4
  *
  * An independent Egern widget. The score comes exclusively from CDNPing's
  * verified /api/ip/{IPv4} response: Math.round(100 - intel.risk).
@@ -15,7 +15,7 @@
  * https://egernapp.com/zh-CN/docs/javascript-api/
  */
 
-const BUILD = '20261210-cdnping-name-3';
+const BUILD = '20261210-cdnping-quiet-4';
 const POLICY = 'other';
 const REQUEST_TIMEOUT_MS = 40000;
 const REFRESH_MS = 30 * 60 * 1000;
@@ -254,17 +254,6 @@ const icon = (name, color, size) => ({
   type: 'image', src: 'sf-symbol:' + name, color, width: size, height: size
 });
 
-function errorLabel(code) {
-  if (code === 'TIMEOUT') return '查询超时，稍后刷新';
-  if (code === 'HTTP_403' || code === 'HTTP_401') return '接口暂时拒绝查询';
-  if (code === 'HTTP_429') return '查询频繁，稍后刷新';
-  if (code === 'IP_MISMATCH') return '报告与出口 IP 不一致';
-  if (code === 'INVALID_IP') return '未取得有效 IPv4';
-  if (code === 'INSUFFICIENT_DATA') return '信誉数据不足';
-  if (code === 'INVALID_SCORE' || code === 'INVALID_RESPONSE') return '返回数据无法使用';
-  return '查询失败，请检查 Other';
-}
-
 export function renderWidget(report, family = 'systemMedium', nowMs = Date.now()) {
   const small = String(family).toLowerCase().includes('small');
   const large = /large/i.test(String(family));
@@ -281,20 +270,18 @@ export function renderWidget(report, family = 'systemMedium', nowMs = Date.now()
   const riskLabel = valid ? riskLabelOf(bandScore) : '未知';
   const ip = publicIPv4(report.ip);
   const localIP = ipv4(report.localIP);
-  const country = valid ? (clean(report.countryName, 30) || '地区未知') : '暂不可用';
+  const country = valid ? (clean(report.countryName, 30) || '地区未知') : '--';
   const countryColor = valid && country !== '地区未知' ? C.green : C.muted;
   const coverage = report.coverage || { available: 0, total: 0, unavailable: 0 };
   const partial = valid && (report.status === 'partial' || coverage.unavailable > 0);
-  const note = !valid ? errorLabel(report.errorCode) : partial
-    ? '数据未齐 · ' + coverage.available + '/' + coverage.total : '';
   const cfg = small
     ? { padding: 12, icon: 14, title: 13, country: 10, radius: 10,
-        cardPadding: [7, 2], label: 9, value: 14, cardGap: 3, gap: 6, height: 62, footer: 7, note: 8 }
+        cardPadding: [7, 2], label: 9, value: 14, cardGap: 3, gap: 6, height: 62, footer: 7 }
     : large
       ? { padding: 16, icon: 18, title: 17, country: 14, radius: 14,
-          cardPadding: [16, 6], label: 14, value: 28, cardGap: 8, gap: 12, height: 140, footer: 11, note: 10 }
+          cardPadding: [16, 6], label: 14, value: 28, cardGap: 8, gap: 12, height: 140, footer: 11 }
       : { padding: 13, icon: 16, title: 15, country: 12, radius: 12,
-          cardPadding: [11, 5], label: 11, value: 21, cardGap: 4, gap: 8, height: 78, footer: 9, note: 9 };
+          cardPadding: [11, 5], label: 11, value: 21, cardGap: 4, gap: 8, height: 78, footer: 9 };
   const cards = [
     { label: '纯度', value: valid ? String(report.purity) : '--', color: scoreColor },
     { label: '属性', value: property, color: propertyColor },
@@ -314,17 +301,15 @@ export function renderWidget(report, family = 'systemMedium', nowMs = Date.now()
     spacer(3), text('节点检查', cfg.title, 'heavy'), spacer(),
     text(country, cfg.country, 'heavy', countryColor, { minScale: 0.55 })
   ]);
-  const bodyChildren = [spacer(), row(cards.map(buildCard), cfg.gap, { height: cfg.height })];
-  if (note) bodyChildren.push(spacer(small ? 3 : 5),
-    row([spacer(), text(note, cfg.note, 'medium', C.muted), spacer()]));
-  bodyChildren.push(spacer());
-  const body = stack('column', bodyChildren, { flex: 1, alignItems: 'start' });
+  const body = stack('column', [
+    spacer(), row(cards.map(buildCard), cfg.gap, { height: cfg.height }), spacer()
+  ], { flex: 1, alignItems: 'start' });
   const ipInline = (label, value) => row([
     text(label, cfg.footer, 'medium', C.muted), spacer(4),
     text(value, cfg.footer, 'bold', C.ink, { minScale: 0.58 })
   ]);
   const localLine = ipInline('内网 IP', localIP && localIP !== '0.0.0.0' ? localIP : '未知');
-  const exitLine = ipInline('出口 IP', ip || '获取失败');
+  const exitLine = ipInline('出口 IP', ip || '--');
   const footer = small
     ? stack('column', [localLine, exitLine], { gap: 3, alignItems: 'start' })
     : row([localLine, spacer(), exitLine]);
