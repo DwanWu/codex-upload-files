@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / 'Egern/Rules'
 POLICY = json.loads((ROOT / 'scripts/egern-policy.json').read_text())
 UPSTREAM = 'https://raw.githubusercontent.com/QuixoticHeart/rule-set/refs/heads/ruleset/egern/'
-VOICE = 'https://openai.com/chatgpt-voice.json'
+CHATGPT_KEYS = ('domain_set', 'domain_suffix_set', 'domain_regex_set')
 CLAUDE_IP = 'https://platform.claude.com/docs/en/api/ip-addresses.md'
 GOOG = 'https://www.gstatic.com/ipranges/goog.json'
 CLOUD = 'https://www.gstatic.com/ipranges/cloud.json'
@@ -35,7 +35,7 @@ LABELS = {
  'other':'Other proxy services'
 }
 NOTES = {
- 'chatgpt':'OpenAI network recommendations; QuixoticHeart AI; official Voice IP JSON',
+ 'chatgpt':'Domain rules only from OpenAI network recommendations and QuixoticHeart AI',
  'claude':'Anthropic official inbound/outbound IP documentation (excludes phased-out IPs); QuixoticHeart AI',
  'google':'QuixoticHeart Google, FCM, AI; Google service IP ranges (goog.json minus cloud.json)',
  'other':'Curated services + QuixoticHeart AI domains; no general proxy list; Telegram CIDRs from core.telegram.org/resources/cidr.txt'
@@ -158,12 +158,9 @@ def ips(values):
         raise ValueError('empty IP ranges')
     return out
 
-def voice(text):
-    raw=json.dumps(json.loads(text))
-    r=ips(re.findall(r'(?<![0-9a-fA-F:.])[0-9a-fA-F:.]+/\d{1,3}',raw))
-    if count(r)<10:
-        raise ValueError('voice IP feed unexpectedly short')
-    return r
+def chatgpt_domains(ai):
+    candidate = merge(pin('chatgpt'), pick(ai, openai))
+    return pick(candidate, lambda key, _: key in CHATGPT_KEYS)
 
 def claude_ip(text):
     """Read only active CIDR rows. Inbound and outbound sections can swap places."""
@@ -356,18 +353,10 @@ def validate_other(r):
             raise ValueError(f'Other contains unapproved {k} ranges')
 
 
-def verify_voice(r, official):
-    """Never enlarge a network just to save rows. Check both address families."""
-    for k, version in zip(IPS, (4, 6)):
-        if intervals(r[k],version) != intervals(official[k],version):
-            raise ValueError(f'ChatGPT {k} differs from OpenAI Voice')
-        if r[k]:
-            size = sum(b-a+1 for a,b in intervals(r[k],version))
-            print('OpenAI Voice verified:', k, len(r[k]), 'CIDRs covering', size, 'addresses')
-
-
 def validate_required(results):
-    """Protect official Claude/Claude Code hosts and shared dependency routing."""
+    """Enforce routing invariants across all published categories."""
+    if any(values for key, values in results['chatgpt'].items() if key not in CHATGPT_KEYS):
+        raise ValueError('ChatGPT accepts domain rules only')
     missing = [(name, host) for name, hosts in POLICY['requiredHosts'].items()
                for host in hosts if not domain_match(results[name], host)]
     if missing:
@@ -480,9 +469,7 @@ def main():
     result={k:old[k] for k in names}
     ai=source('ai',30)
     if target in ('all','chatgpt'):
-        official_voice=voice(fetch(VOICE))
-        result['chatgpt']=guard('chatgpt',merge(pin('chatgpt'),pick(ai,openai),official_voice),old['chatgpt'])
-        verify_voice(result['chatgpt'], official_voice)
+        result['chatgpt']=guard('chatgpt',chatgpt_domains(ai),old['chatgpt'])
     if target in ('all','claude'):
         result['claude']=guard('claude',merge(pin('claude'),pick(ai,anthropic),claude_ip(fetch(CLAUDE_IP))),old['claude'])
     if target in ('all','google'):

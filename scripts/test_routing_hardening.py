@@ -115,12 +115,22 @@ class RoutingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sync.other(fix.merge({'domain_suffix_set':['hk']}), owners)
 
-    def test_voice_compaction_must_preserve_exact_union(self):
-        official = sync.ips(['192.0.2.0/32','192.0.2.1/32','192.0.2.3/32'])
-        sync.verify_voice(sync.compact(official), official)
-        for ranges in (['192.0.2.0/30'], ['192.0.2.0/31']):
-            with self.assertRaises(ValueError):
-                sync.verify_voice(sync.ips(ranges), official)
+    def test_chatgpt_generation_preserves_domains_and_excludes_ips(self):
+        injected = {'ip_cidr_set': ['192.0.2.1/32'], 'ip_cidr6_set': ['2001:db8::/48']}
+        expected = sync.compact(sync.pin('chatgpt'))
+        self.assertTrue(expected['domain_regex_set'])
+        with patch.object(sync, 'pin', return_value=sync.merge(expected, injected)):
+            result = sync.compact(sync.chatgpt_domains(sync.merge(injected)))
+        self.assertEqual(result, expected)
+
+    def test_chatgpt_snapshot_rejects_ip_ranges(self):
+        rules = {name: sync.read(name) for name in fix.ORDER}
+        self.assertEqual({key for key, values in rules['chatgpt'].items() if values},
+                         {'domain_set', 'domain_suffix_set', 'domain_regex_set'})
+        for key, cidr in (('ip_cidr_set', '192.0.2.1/32'), ('ip_cidr6_set', '2001:db8::/48')):
+            bad = sync.merge(rules['chatgpt'], {key: [cidr]})
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'ChatGPT accepts domain rules only'):
+                sync.validate_required(dict(rules, chatgpt=bad))
 
     def test_pins_allow_only_equivalent_suffix_coverage(self):
         rules = {name:sync.read(name) for name in fix.ORDER}

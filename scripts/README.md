@@ -10,7 +10,7 @@
 
 在 `scripts/egern-policy.json` 中维护固定域名和 `requiredHosts` 分组测试。生成器按 DNS 标签边界匹配，保留固定规则的覆盖范围。同组父后缀已覆盖的精确域名和子后缀可以省略。地址合并前后必须覆盖相同的 IP。Apple 规则由独立文件维护。Google 的历史迁移例外只对指定旧文件的 Git 哈希生效。
 
-- ChatGPT 使用 [OpenAI 网络建议](https://help.openai.com/en/articles/9247338) 和 [语音地址清单](https://openai.com/chatgpt-voice.json)。仅匹配 `cdn.openaimerge.com`，避免扩大到所有同后缀域名。每次同步核对语音 IP 并集。
+- ChatGPT 参考 [OpenAI 网络建议](https://help.openai.com/en/articles/9247338)，保留精确域名、域名后缀和限定范围的正则表达式。同步时不下载语音 IP 清单，发布前会拒绝含 IP 网段的 ChatGPT 规则。`openaimerge.com` 仅匹配 `cdn.openaimerge.com`。
 - Claude 参考 [Claude Code](https://code.claude.com/docs/en/network-config)、[Desktop](https://code.claude.com/docs/en/desktop) 和 [IP 文档](https://platform.claude.com/docs/en/api/ip-addresses)。按章节名读取入站与出站地址，排除退役区段和示例。为兼容原订阅保留两者并集。出站地址供 Anthropic 连接外部服务，不能视为客户端入口。共享依赖如 hCaptcha、GitHub、npm、Plotly 放在 Other，Google Storage 和字体走 Google。
 - Google 使用 [Google 公布的地址](https://www.gstatic.com/ipranges/goog.json) 扣除 [Cloud 地址](https://www.gstatic.com/ipranges/cloud.json)。测试覆盖 [Antigravity](https://antigravity.google/docs/enterprise/)、[安装更新](https://antigravity.google/releases/)、[Gemini CLI](https://geminicli.com/docs/get-started/installation/)、[Code Assist](https://docs.cloud.google.com/gemini/docs/codeassist/set-up-gemini) 和 NotebookLM。安装源只添加所需的三个 pkg.dev 主机。
 - Other 选用本地清单、经过分类和排除的 AI 域名以及 [Telegram 公布的网段](https://core.telegram.org/resources/cidr.txt)。Telegram 地址由本地策略维护。通用代理大表不再导入。禁止无点后缀、非指定网段和外部模式匹配规则。上限为 500 条，超过时停止发布并保留旧版，不按字母顺序截断。未涵盖的网站按客户端后续规则分流，默认直连的配置可能需要另行添加常用网站。
