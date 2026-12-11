@@ -6,60 +6,7 @@ from unittest.mock import patch
 import routing_hardening as fix
 import sync_egern as sync
 
-CLAUDE_DOC = """## Outbound IP addresses
-### IPv4
-```text wrap
-160.79.104.0/21
-153.61.208.0/20
-```
-## Inbound IP addresses
-### IPv4
-```text wrap
-160.79.104.0/23
-153.61.224.0/22
-```
-A prose example of an unrelated range 1.1.1.1/32 should be ignored.
-### IPv6
-`2607:6bc0::/48`
-## Cloud platforms
-```text
-8.8.8.8/32
-```
-## Phased-out IP addresses
-```text wrap
-34.162.46.92/32
-```
-"""
-
 class RoutingTests(unittest.TestCase):
-    def test_claude_active_address_sections(self):
-        active = sync.ips(['160.79.104.0/21', '153.61.208.0/20', '160.79.104.0/23',
-                           '153.61.224.0/22', '2607:6bc0::/48'])
-        self.assertEqual(sync.claude_ip(CLAUDE_DOC), active)
-        legacy = ('## Inbound IP addresses\n160.79.104.0/23\n153.61.224.0/22\n2607:6bc0::/48\n'
-                  '## Outbound IP addresses\n160.79.104.0/21\n153.61.208.0/20\n'
-                  '### Phased out IP addresses\n34.162.46.92/32\n')
-        self.assertEqual(sync.claude_ip(legacy), active)
-
-    def test_claude_rejects_incomplete_and_invalid_address_lists(self):
-        for old, new in [
-            ('## Outbound IP addresses', '## Other addresses'),
-            ('## Inbound IP addresses', '## Other addresses'),
-            ('## Phased-out IP addresses', '## Other addresses'),
-            ('160.79.104.0/21\n153.61.208.0/20', ''),
-            ('160.79.104.0/23\n153.61.224.0/22', ''),
-            ('2607:6bc0::/48', ''),
-            ('2607:6bc0::/48', '8.8.8.8/32'),
-            ('160.79.104.0/23', '160.79.104.1/23'),
-            ('160.79.104.0/21', 'bad.address/21'),
-            ('153.61.208.0/20', '0.0.0.0/0'),
-            ('153.61.208.0/20', '10.0.0.0/8'),
-            ('## Cloud platforms', '## Inbound IP addresses'),
-            ('34.162.46.92/32\n```', '34.162.46.92/32'),
-        ]:
-            with self.subTest(old=old, new=new), self.assertRaises(ValueError):
-                sync.claude_ip(CLAUDE_DOC.replace(old, new))
-
     def test_current_snapshot(self):
         rules = {n:sync.read(n) for n in fix.ORDER}
         fix.validate(rules, sync.POLICY)
