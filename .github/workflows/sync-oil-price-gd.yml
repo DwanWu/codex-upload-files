@@ -3,6 +3,7 @@ on:
   schedule:
     - cron: '17 */2 * * *' # every two hours, away from the top of the hour
     - cron: '37 10,16 * * *' # 18:37 and 00:37 Beijing time
+    - cron: '43 7,15,17 * * *' # 15:43, 23:43, 01:43 Beijing time
   workflow_dispatch:
   push:
     branches: [main]

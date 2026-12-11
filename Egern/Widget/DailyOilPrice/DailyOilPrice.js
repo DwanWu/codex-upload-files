@@ -1,4 +1,4 @@
-/** 广东油价 · 2026-11-27 v2.0 | 动态工作日日历、官方公告纠偏、北京时间、离线缓存、98号参考。 */
+/** 广东油价 · 2026-12-11 v2.1 | 动态工作日日历、官方公告纠偏、北京时间、离线缓存、98号参考。 */
 const DAY=86400000;
 const CAL=["2026-01-06","2026-01-20","2026-02-03","2026-02-24","2026-03-09","2026-03-23","2026-04-07","2026-04-21","2026-05-08","2026-05-21","2026-06-04","2026-06-18","2026-07-03","2026-07-17","2026-07-31","2026-08-14","2026-08-28","2026-09-11","2026-09-24","2026-10-15","2026-10-29","2026-11-12","2026-11-26","2026-12-10","2026-12-24"];
 const SRC={"gov":"https://drc.gd.gov.cn/ywgg/","mirror":"https://m.bendibao.com/show783326.html","national":"https://www.ndrc.gov.cn/xwdt/xwfb/","qq":"https://oil.qqday.com/province/440000.htm","sou":"https://www.soyoujia.cn/","bear":"https://www.xiaoxiongyouhao.com/fprice/proilprice.php?province=%E5%B9%BF%E4%B8%9C%E7%9C%81","json":"https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Widget/DailyOilPrice/prices.json"};
@@ -7,15 +7,26 @@ const SEED={
   "region": "GD",
   "records": [
     {
+      "date": "2026-12-11",
+      "p92": 8.04,
+      "p95": 8.71,
+      "p98": 10.71,
+      "p98Date": "2026-12-11",
+      "p98Source": "搜油价参考",
+      "rank": 3,
+      "source": "国家发展改革委确认本轮不作调整",
+      "url": "https://www.ndrc.gov.cn/xwdt/xwfb/202612/t20261210_1410525.html"
+    },
+    {
       "date": "2026-11-27",
       "p92": 8.04,
       "p95": 8.71,
       "p98": 10.71,
       "p98Date": "2026-11-27",
       "p98Source": "搜油价/萤炬参考",
-      "rank": 2,
-      "source": "广东省发展改革委公告转载",
-      "url": "https://m.bendibao.com/show783326.html"
+      "rank": 3,
+      "source": "广东省发展改革委",
+      "url": "https://drc.gd.gov.cn/ywgg/content/post_4985529.html"
     },
     {
       "date": "2026-11-13",
@@ -128,8 +139,17 @@ const SEED={
       "url": "https://9662.net/guangdong/25259.html"
     }
   ],
-  "nextWindow": "2026-12-10",
-  "pendingCycle": null
+  "nextWindow": "2026-12-24",
+  "pendingCycle": null,
+  "calendarNotice": {
+    "date": "2026-12-10",
+    "kind": "cycle",
+    "url": "https://www.ndrc.gov.cn/xwdt/xwfb/202612/t20261210_1410525.html",
+    "result": "unchanged",
+    "previousEffective": "2026-11-27"
+  },
+  "calendarHint": null,
+  "holidayYears": {}
 };
 function dateOK(s){return typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s}
 
@@ -241,8 +261,25 @@ async function refreshHolidayYears(get,input,today){
 }
 function cleanNotice(n,today){
   if(!n||!dateOK(n.date)||n.date>today||!["cycle","pause"].includes(n.kind)||typeof n.url!=="string"||!/^https:\/\/www\.ndrc\.gov\.cn\/xwdt\/xwfb\/20\d{4}\/t20\d{6}_\d+\.html$/.test(n.url))return null;
-  if(!n.url.includes("/t"+n.date.replace(/-/g,"")+"_"))return null;
-  return {date:n.date,kind:n.kind,url:n.url};
+  const stamp=n.date.replace(/-/g,"");
+  if(!n.url.includes("/"+stamp.slice(0,6)+"/t"+stamp+"_"))return null;
+  const out={date:n.date,kind:n.kind,url:n.url};
+  if(n.kind!=="cycle")return out;
+  // Legacy schema 3 notices contained a date but no decision. Never infer a hold from that.
+  if(n.result==="adjusted")out.result="adjusted";
+  if(n.result==="unchanged"&&dateOK(n.previousEffective)&&validPredecessor(n.previousEffective,n.date)){
+    out.result="unchanged";
+    out.previousEffective=n.previousEffective;
+  }
+  return out;
+}
+function validPredecessor(previousEffective,date){
+  const anchor=add(previousEffective,-1);
+  if(!anchor||days(date,anchor)<1||days(date,anchor)>35)return false;
+  // A truncated listing must not skip an intervening price window.
+  if(CAL.some(d=>d>anchor&&d<date))return false;
+  const expected=rollWindow(anchor);
+  return !expected||date<=expected;
 }
 function cleanHint(h,today){
   if(!h||!dateOK(h.anchor)||!Number.isSafeInteger(h.checkedAt)||h.checkedAt<=0)return null;
@@ -252,7 +289,8 @@ function cleanHint(h,today){
   return {date:h.date,anchor:h.anchor,checkedAt:h.checkedAt};
 }
 function newerNotice(a,b){
-  return [a,b].filter(Boolean).sort((x,y)=>y.date.localeCompare(x.date)||Number(y.kind==="pause")-Number(x.kind==="pause"))[0]||null;
+  const priority=n=>n.kind==="pause"?3:n.result==="adjusted"?2:n.result==="unchanged"?1:0;
+  return [a,b].filter(Boolean).sort((x,y)=>y.date.localeCompare(x.date)||priority(y)-priority(x))[0]||null;
 }
 function newerHint(a,b){
   return [a,b].filter(Boolean).sort((x,y)=>y.anchor.localeCompare(x.anchor)||y.checkedAt-x.checkedAt||Number(y.date===null)-Number(x.date===null))[0]||null;
@@ -290,7 +328,15 @@ function publicationDecision(original,result,today){
   const calendarChanged=officialChanged||holidayChanged;
   const any=[diag.government,diag.mirror,diag.national,diag.announcedCycle,diag.qq,diag.sou,diag.bear].some(Boolean);
   if(calendarChanged)return {publish:true,calendarOnly:!any||diag.stale};
-  if(!any)return {publish:false,reason:"All sources unavailable; retain previous snapshot"};
+  if(!any){
+    // Only the exact transition authorized before midnight may be published offline.
+    const prior=normalize(original,today),row=next.records[0];
+    const allowed=prior&&applyDecision(prior,today).records[0];
+    if(!diag.stale&&allowed&&allowed.date>prior.records[0].date&&row.date===allowed.date&&
+       row.url===allowed.url&&row.source===HOLD_SOURCE&&row.rank===3&&equal(allowed,row)&&row.p98===null)
+      return {publish:true,calendarOnly:false};
+    return {publish:false,reason:"All sources unavailable; retain previous snapshot"};
+  }
   if(diag.stale)return {publish:false,reason:"New price cycle not confirmed; preserve old published snapshot"};
   return {publish:true,calendarOnly:false};
 }
@@ -338,25 +384,71 @@ function hrefFor(raw,site){
 function announcements(html,site,today){
   const out=[];
   for(const m of String(html).matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)){
-    const title=plain(attr(m[1],"title")+" "+m[2]), date=title.match(/(20\d{2})年\s*(\d{1,2})月\s*(\d{1,2})日/);
+    const title=plain(attr(m[1],"title")+" "+m[2]).replace(/\s/g,""), date=title.match(/(20\d{2})年\s*(\d{1,2})月\s*(\d{1,2})日/);
     if(!date||!/成品油价格|成品油调价/.test(title)||!/调整|下调|上调|调控|调价/.test(title))continue;
     const day=iso(+date[1],+date[2],+date[3]),effective=add(day,1),url=hrefFor(attr(m[1],"href"),site);
+    if(/预计|预测|或将|有望|可能|拟不|[?？]/.test(title))continue;
     const paused=/暂缓|暂停|延迟|延期|推迟/.test(title);
+    const unchanged=!paused&&/成品油价格不(?:作|做|予)?调整/.test(title)&&!/上调|下调/.test(title);
     if(day&&day<=today&&url&&(site==="national"||(!paused&&effective<=today))){
-      const notice=site==="national"?cleanNotice({date:day,kind:paused?"pause":"cycle",url},today):null;
-      if(site!=="national"||notice)out.push({date:effective,url,unchanged:!paused&&/不作调整|不调整/.test(title),paused,notice});
+      const result=!paused&&!unchanged?"adjusted":undefined;
+      const notice=site==="national"?cleanNotice({date:day,kind:paused?"pause":"cycle",url,result},today):null;
+      if(site!=="national"||notice)out.push({date:effective,url,unchanged,paused,notice});
     }
   }
-  const map=new Map();
-  for(const r of out){const old=map.get(r.date);if(!old||r.paused)map.set(r.date,r)}
+  const map=new Map(),priority=r=>r.paused?2:r.unchanged?0:1;
+  for(const r of out){
+    const old=map.get(r.date);
+    if(!old||priority(r)>priority(old))map.set(r.date,r);
+  }
   return [...map.values()].sort((a,b)=>b.date.localeCompare(a.date));
+}
+
+// The article is a second way to identify the previous cycle when the list
+// contains a single item or the old snapshot only stored an official link.
+function previousFromArticle(html,n){
+  const text=plain(html).replace(/\s/g,"");
+  const heading=text.match(/(20\d{2})年(\d{1,2})月(\d{1,2})日国内成品油价格不(?:作|做|予)?调整/);
+  if(!heading||iso(+heading[1],+heading[2],+heading[3])!==n.date)return null;
+  const body=text.slice(heading.index,heading.index+1400);
+  if(!/本次(?:汽[、，,]?柴油|成品油)价格不(?:作|做|予)?调整/.test(body)||
+     /暂缓|暂停|推迟|延迟|延期|本次(?:汽[、，,]?柴油|成品油)价格(?:上调|下调)/.test(body))return null;
+  const m=body.match(/(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日(?:24时)?国内成品油价格(?:调整|不作调整)以来/);
+  if(!m)return null;
+  let y=m[1]?+m[1]:+n.date.slice(0,4);
+  if(!m[1]&&+m[2]>+n.date.slice(5,7))y--;
+  const day=iso(y,+m[2],+m[3]);
+  return day?add(day,1):null;
+}
+async function nationalNotices(get,old,today){
+  let list=[];
+  try{list=announcements(await get(SRC.national),"national",today)}catch(_){}
+  let top=list[0];
+  const saved=old.calendarNotice;
+  // Only validated ndrc.gov.cn article URLs can be requested here.
+  const legacy=saved?.kind==="cycle"&&!saved.result&&add(saved.date,1)>old.records[0].date;
+  if(legacy&&(!top||saved.date>top.notice.date))top={notice:saved,url:saved.url,date:add(saved.date,1),paused:false};
+  if(!top||top.paused||top.notice.result==="adjusted")return list;
+  const previous=list.find(r=>!r.paused&&r.date<top.date);
+  let d=previous?.date;
+  if(!top.unchanged||!d||!validPredecessor(d,top.notice.date)){
+    try{d=previousFromArticle(await get(top.url),top.notice)}catch(_){d=null}
+  }
+  if(d&&validPredecessor(d,top.notice.date)){
+    top.notice=cleanNotice({...top.notice,result:"unchanged",previousEffective:d},today);
+    top.unchanged=true;
+    if(list[0]!==top)list.unshift(top);
+  }
+  return list;
 }
 
 function official(html,url,rank,today){
   const text=plain(html), marker=/广东省\s*(?:汽[、，,\s]*柴油|成品油)\s*最高\s*(?:销售|零售)\s*价格表/g;
   const out=[];
-  for(const hit of text.matchAll(marker)){
-    const scope=text.slice(hit.index,hit.index+1800);
+  const tables=[...text.matchAll(marker)];
+  for(const [i,hit] of tables.entries()){
+    // An incomplete image-only table must not borrow the next table's prices.
+    const scope=text.slice(hit.index,Math.min(hit.index+1800,tables[i+1]?.index??text.length));
     const d=scope.slice(0,320).match(/(20\d{2})年\s*(\d{1,2})月\s*(\d{1,2})日\s*24\s*(?:时|点|:00)/);
     if(!d)continue;
     const date=add(iso(+d[1],+d[2],+d[3]),1);
@@ -416,15 +508,43 @@ function parseBear(html,today){
   return dateOK(date)&&date<=today&&days(today,date)<=40&&pair(r)?r:null;
 }
 
+const HOLD_SOURCE="国家发展改革委确认本轮不作调整";
+function applyDecision(s,today){
+  const n=cleanNotice(s.calendarNotice,today);
+  if(!n||n.date>=today)return s;
+  const effective=add(n.date,1);
+  let [first,previous]=s.records;
+  // A later explicit correction invalidates only the inherited row, never a price table.
+  if(first.date===effective&&first.source===HOLD_SOURCE&&previous&&
+     (n.kind==="pause"||n.result==="adjusted"||
+       (n.result==="unchanged"&&n.previousEffective===previous.date&&!equal(first,previous)))){
+    s={...s,records:s.records.slice(1)};
+    first=previous;
+  }
+  if(n.result!=="unchanged"||first.date!==n.previousEffective||first.rank<2||
+     !rowOK(first,today)||first.date>=effective||
+     (s.pendingCycle&&s.pendingCycle!==effective&&s.pendingCycle>first.date))return s;
+  const next={...first,date:effective,rank:3,source:HOLD_SOURCE,url:n.url,p98:null,p98Date:null,p98Source:null};
+  return {...s,records:[next,...s.records].slice(0,24),pendingCycle:null};
+}
+function finalizeSnapshot(s,today){
+  if(!s)return null;
+  const out=applyDecision(s,today);
+  out.nextWindow=calendarState(out,today).next;
+  return out;
+}
 function mergeSnapshots(first,second,today){
   const a=normalize(first,today),b=normalize(second,today);
-  if(!a||!b){const one=a||b;if(one)one.nextWindow=calendarState(one,today).next;return one}
+  if(!a||!b)return finalizeSnapshot(a||b,today);
   const map=new Map(a.records.map(r=>[r.date,r]));
   for(const r of b.records){
     const old=map.get(r.date);
     let best=!old||r.rank>=old.rank?r:old;
+    // Direct provincial prices supersede an inferred carry, regardless of merge order.
+    if(old&&old.source===HOLD_SOURCE&&r.source!==HOLD_SOURCE&&r.rank>=2)best=r;
+    if(old&&r.source===HOLD_SOURCE&&old.source!==HOLD_SOURCE&&old.rank>=2)best=old;
     if(old&&equal(old,r)){
-      const quotes=[old,r].filter(x=>quoteOK(x,today)).sort((x,z)=>z.p98Date.localeCompare(x.p98Date));
+      const quotes=[r,old].filter(x=>quoteOK(x,today)).sort((x,z)=>z.p98Date.localeCompare(x.p98Date));
       if(quotes.length)best={...best,p98:quotes[0].p98,p98Date:quotes[0].p98Date,p98Source:quotes[0].p98Source};
     }
     map.set(r.date,best);
@@ -433,11 +553,11 @@ function mergeSnapshots(first,second,today){
   const pending=[a.pendingCycle,b.pendingCycle].filter(d=>d&&d>records[0].date).sort().pop()||null;
   const merged={schema:3,region:"GD",records,nextWindow:null,pendingCycle:pending,calendarNotice:newerNotice(a.calendarNotice,b.calendarNotice),calendarHint:newerHint(a.calendarHint,b.calendarHint),holidayYears:{...a.holidayYears,...b.holidayYears}};
   merged.holidayYears=cleanHolidayYears(merged.holidayYears,today);
-  merged.nextWindow=calendarState(merged,today).next;
-  return merged;
+  return finalizeSnapshot(merged,today);
 }
 
 function state(s,today){
+  s=applyDecision(s,today);
   const row=s.records[0],cal=calendarState(s,today);
   const expected=cal.expected.filter(Boolean).sort().pop()||null;
   const stale=Boolean(expected&&row.date<expected)||(cal.kind!=="paused"&&!cal.next&&days(today,row.date)>23);
@@ -452,7 +572,7 @@ async function collectSnapshot(get,base,now){
   const res=await Promise.all([
     safe(async()=>{const list=announcements(await get(SRC.gov),"gov",today);const first=list.find(x=>!x.unchanged);if(!first)return null;return official(await get(first.url),first.url,3,today)}),
     safe(async()=>official(await get(SRC.mirror),SRC.mirror,2,today)),
-    safe(async()=>announcements(await get(SRC.national),"national",today)),
+    safe(()=>nationalNotices(get,old,today)),
     safe(async()=>await get(SRC.qq)),
     safe(async()=>parseSou(await get(SRC.sou),today)),
     safe(async()=>parseBear(await get(SRC.bear),today))
@@ -460,35 +580,35 @@ async function collectSnapshot(get,base,now){
   const [gov,mirror,national,qqHTML,sou,bear]=res;
   const effectiveNational=(national||[]).filter(x=>!x.paused&&x.date<=today);
   const qq=parseQQ(qqHTML,today,[...effectiveNational.map(x=>x.date),...old.records.filter(x=>x.rank>=2).map(x=>x.date)]);
-  const prior=old.records[0];
   const verified=[gov,mirror].filter(Boolean).sort((a,b)=>b.date.localeCompare(a.date)||b.rank-a.rank);
-  let current=verified[0]&&verified[0].date>=prior.date?verified[0]:prior;
-  if(current.date===prior.date&&prior.rank>current.rank)current=prior;
+  const notice=newerNotice(old.calendarNotice,national?.[0]?.notice);
   const latest=effectiveNational[0];
-  // A confirmed national change with no provincial table must not be invented.
-  // Allow two independently hosted, explicitly cycle-dated corroborating sources as a labeled provisional reference.
-  if(latest&&!latest.unchanged&&latest.date>current.date&&qq&&bear&&qq.date===latest.date&&bear.date===latest.date&&equal(qq,bear)){
+  // Merge notices first. A conflicting announcement or a real provincial price table
+  // must win before any zero-delta row is constructed. Deduplicate equal dates.
+  const rows=verified.filter((r,i)=>!i||r.date!==verified[i-1].date);
+  const due=[latest?.date,notice?.kind==="cycle"&&notice.date<today?add(notice.date,1):null]
+    .filter(d=>d&&!(notice?.kind==="pause"&&add(notice.date,1)===d)).sort().pop()||null;
+  const fresh={schema:3,region:"GD",records:rows.length?rows:[old.records[0]],nextWindow:null,
+    pendingCycle:due,
+    calendarNotice:notice,calendarHint:null,holidayYears:old.holidayYears};
+  let merged=mergeSnapshots(old,fresh,today);
+  let current=merged.records[0];
+  if(latest&&!latest.unchanged&&notice?.kind==="cycle"&&latest.date===add(notice.date,1)&&
+     latest.date>current.date&&qq&&bear&&qq.date===latest.date&&bear.date===latest.date&&equal(qq,bear)){
+    // Two independent dated references may provide a provisional quote, never a verified one.
     current={date:latest.date,p92:qq.p92,p95:qq.p95,rank:1,source:"QQDay及小熊油耗同周期参考",url:SRC.qq,p98:null,p98Date:null,p98Source:null};
+    merged.records=[current,...merged.records].slice(0,24);
+    merged.pendingCycle=null;
   }
-  // Only carry forward an unchanged cycle if the preceding national cycle is already accounted for.
-  if(latest?.unchanged&&latest.date>current.date&&effectiveNational[1]?.date===current.date&&current.rank>=2){
-    current={...current,date:latest.date,rank:3,source:"国家发展改革委确认本轮不作调整",url:latest.url,p98:null,p98Date:null,p98Source:null};
-  }
+  // The 98 grade always needs a matching quote from this period; a hold covers only 92/95.
   const references=[qq,sou].filter(r=>r&&price(r.p98)&&r.p98>=r.p95&&r.date>=current.date&&equal(r,current)&&(!r.explicit||r.date===current.date));
-  if(references.length){
-    const distinct=new Set(references.map(r=>r.p98));
-    if(distinct.size===1){
-      const r=references.sort((a,b)=>b.date.localeCompare(a.date))[0];
-      const saved=old.records.find(x=>x.date===current.date&&equal(x,current)&&quoteOK(x,today));
-      if(!saved||r.p98!==saved.p98){current={...current,p98:r.p98,p98Date:r.date,p98Source:references.map(x=>x.label).join("/")+"参考"}}
+  if(!state(merged,today).stale&&new Set(references.map(r=>r.p98)).size===1){
+    const r=references.sort((a,b)=>b.date.localeCompare(a.date))[0];
+    if(!quoteOK(current,today)||(r.date>=current.p98Date&&r.p98!==current.p98)){
+      merged.records[0]={...current,p98:r.p98,p98Date:r.date,p98Source:references.map(x=>x.label).join("/")+"参考"};
     }
   }
-  // Only record 98 prices in a verified period; do not invent by adding a constant to 95.
-  const all=[...verified.filter(x=>x.date<current.date),current];
-  const byDate=new Map();for(const r of all){const last=byDate.get(r.date);if(!last||r.rank>=last.rank)byDate.set(r.date,r)}
-  const notice=newerNotice(old.calendarNotice,national?.[0]?.notice||null);
-  const fresh={schema:3,region:"GD",records:[...byDate.values()].map(r=>clean(r,today)),nextWindow:null,pendingCycle:latest&&latest.date>current.date?latest.date:null,calendarNotice:notice,calendarHint:null,holidayYears:old.holidayYears};
-  const merged=mergeSnapshots(old,fresh,today),cal=calendarState(merged,today);
+  const cal=calendarState(merged,today);
   const prediction=rollWindow(cal.anchor,merged.holidayYears);
   const candidates=[sou?.next,bear?.next].filter(d=>d&&d>=today&&days(d,today)<=35);
   const agreement=candidates.length===2&&candidates[0]===candidates[1];
@@ -505,7 +625,9 @@ async function collectSnapshot(get,base,now){
 }
 
 function viewData(s,now,connected){
-  const today=bj(now),{row,stale,next,nextKind}=state(s,today),previous=s.records[1];
+  const today=bj(now);
+  s=applyDecision(s,today);
+  const {row,stale,next,nextKind}=state(s,today),previous=s.records[1];
   const priorWindow=CAL.filter(d=>add(d,1)<row.date).slice(-1)[0];
   const adjacent=previous&&days(row.date,previous.date)<=23&&(!priorWindow||row.date.slice(0,4)!=="2026"||previous.date===add(priorWindow,1));
   const current={};
@@ -524,6 +646,8 @@ function viewData(s,now,connected){
 async function getText(ctx,url,timeout=5500){
   const r=await ctx.http.get(url,{timeout,credentials:"omit",insecureTls:false,headers:{"Accept":"text/html,application/json,*/*","User-Agent":"Mozilla/5.0","Cache-Control":"no-cache","Pragma":"no-cache"}});
   if(r.status<200||r.status>=300)throw Error("HTTP "+r.status);
+  if((url.startsWith(SRC.national)||url.startsWith(SRC.gov))&&typeof r.url==="string"&&
+     r.url&&r.url.split("/").slice(0,3).join("/")!==url.split("/").slice(0,3).join("/"))throw Error("Official redirect");
   const text=await r.text();
   if(typeof text!=="string"||!text.trim()||text.length>4000000)throw Error("Invalid body");
   return text;
@@ -540,9 +664,14 @@ async function oilData(ctx,now){
     if(remote){snapshot=mergeSnapshots(snapshot,remote,today);connected=remote.records[0].date>=snapshot.records[0].date&&equal(remote.records[0],snapshot.records[0]);}
   }catch(_){}
   if(!snapshot)throw Error("No valid data");
-  const st=state(snapshot,today),interval=st.stale||st.next===today?25*60000:120*60000;
-  // Avoid fan-out on each rendering. A healthy server snapshot normally costs exactly one request.
-  if((!remote||st.stale||!st.next||st.next===today&&st.nextKind!=="official"||!quoteOK(st.row,today))&&(now-lastAttempt>=interval||now<lastAttempt)){
+  const st=state(snapshot,today),missing98=!quoteOK(st.row,today);
+  const needsNotice=st.next===today&&(snapshot.calendarNotice?.date!==today||!snapshot.calendarNotice.result);
+  const urgent=st.stale||st.next===today||missing98;
+  const interval=(urgent?25:120)*60000;
+  const firstToday=Number.isFinite(lastAttempt)&&lastAttempt>0&&lastAttempt<=now&&bj(lastAttempt)!==today;
+  // A 23:59 request cannot suppress the very first post-midnight refresh.
+  if((!remote||st.stale||!st.next||needsNotice||missing98)&&
+     (firstToday||now-lastAttempt>=interval||now<lastAttempt)){
     try{ctx.storage.set(attemptKey,String(now))}catch(_){}
     try{
       const r=await collectSnapshot(url=>getText(ctx,url,5500),snapshot,now);
@@ -593,7 +722,7 @@ async function render(ctx, now=Date.now()) {
   });
   const body={type:"stack",direction:"column",flex:1,children:[sp(),row(cards,cfg.gap,{height:cfg.height}),sp()]};
   const nearWindow=data.next&&Math.abs(windowEnd(data.next)-now)<=12*3600000;
-  const normalMinutes=data.stale||!fresh||nearWindow?30:60;
+  const normalMinutes=data.stale||!fresh||nearWindow||data.current.p98.oldDate||!data.current.p98.price?30:60;
   const minutes=next?Math.min(normalMinutes,Math.max(0.001,(windowEnd(next)-now)/60000)):normalMinutes;
   if(small)return root([row([...title,sp(),t(status,9,"bold",fresh?C.muted:C.red,{minScale:.65})],3),body,row([sp(),icon("clock.fill",C.red,9),t(nextPrefix+nextLabel,9,"bold",C.red,{minScale:.7})],3)],minutes);
   return root([row([...title,sp(),t(nextPrefix+nextLabel,large?12:10,"bold",C.red,{minScale:.6})],4),body,divider,sp(6),row([t(countdown,large?11:10,"medium",C.red,{minScale:.65}),sp(),t(status,large?11:10,"bold",fresh?C.muted:C.red,{minScale:.7})],4)],minutes);

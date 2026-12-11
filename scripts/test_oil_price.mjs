@@ -3,7 +3,19 @@ import assert from "node:assert/strict";
 const dir=new URL("../Egern/Widget/DailyOilPrice/",import.meta.url);
 const code=await readFile(new URL("DailyOilPrice.js",dir),"utf8");
 const api=await import("data:text/javascript;base64,"+Buffer.from(code+"\nexport {collectSnapshot,normalize,state,bj,viewData,official,parseQQ,parseSou,parseBear,mergeSnapshots,SEED,SRC,oilData,render,workingDay,rollWindow,calendarState,windowEnd,countdownText,parseHolidayNotice,holidaySearchURL,holidayLinks,refreshHolidayYears,publicationDecision,cleanHint,announcements};").toString("base64"));
-const {SEED,SRC}=api, now=Date.parse("2026-11-27T08:30:00+08:00");
+const {SRC}=api, now=Date.parse("2026-11-27T08:30:00+08:00");
+// Fixed pre-window fixture. Updating the bundled snapshot must not move these
+// regression dates or supply the very prices the rollover tests should derive.
+const SEED={
+  schema:3, region:"GD", nextWindow:"2026-12-10", pendingCycle:null,
+  records:[
+    {date:"2026-11-27",p92:8.04,p95:8.71,p98:10.71,p98Date:"2026-11-27",p98Source:"搜油价参考",
+      rank:2,source:"广东省发展改革委公告转载",url:SRC.mirror},
+    {date:"2026-11-13",p92:8.39,p95:9.09,p98:11.09,p98Date:"2026-11-13",p98Source:"油价通参考",
+      rank:3,source:"英德市政府转载广东省发展改革委",url:"https://www.yingde.gov.cn/yqydfgw/gkmlpt/content/2/2208/post_2208291.html"}
+  ]
+};
+assert.ok(api.normalize(api.SEED,api.SEED.records[0].date),"invalid bundled offline snapshot");
 const fixture={
   "govList": "<a href='./content/post_4985529.html' title='2026年11月26日24时起成品油价格调整'>2026年11月26日24时起成品油价格调整</a>",
   "gov": "<h2>广东省汽、柴油最高销售价格表</h2><p>（自2026年11月26日24时起执行）</p><table><tr><td>92号汽油（Ⅵ）</td><td>10332</td><td>10632</td><td>8.04</td></tr><tr><td>95号汽油（Ⅵ）</td><td>10934</td><td>11234</td><td>8.71</td></tr></table>",
@@ -61,6 +73,165 @@ const nlink=(date,label="国内成品油价格调整")=>{
 };
 const souHTML=(date,day,month=1)=>"<p>数据更新于 "+date+"</p>89汽油 92汽油 95汽油 98汽油 广东 7.46 8.04 8.71 10.71 7.69 距下次调整还有 13 天（"+month+"月"+day+"日）";
 const bearHTML=(date,next,last="1-1")=>"<h1>广东省油价</h1>"+date.replace("-","年").replace("-","月")+"日 上次调价："+last+" 下次调价："+next+" 广东省 8.04 8.71 7.69";
+
+// December 10 regression: the announcement arrives before the effective time.
+// The next scheduled run can be late, the national list can lose a link and
+// both the phone and the publisher may be offline at Beijing midnight.
+{
+  const midnight=at("2026-12-11T00:00:00"), evening=at("2026-12-10T18:29:50");
+  const url=SRC.national+"202612/t20261210_1410525.html";
+  const title="2026年12月10日国内成品油价格不作调整";
+  const link="<a href='./202612/t20261210_1410525.html'>"+title+"</a>";
+  const detail="<h2>"+title+"</h2><p>11月26日国内成品油价格调整以来，国际市场原油价格震荡运行。</p><p>本次汽、柴油价格不作调整，未调金额纳入下次调价时累加或冲抵。</p>";
+  const list=link+fixture.national;
+  const legacy={...SEED,calendarNotice:{date:"2026-12-10",kind:"cycle",url}};
+  const copy=s=>JSON.parse(JSON.stringify(s));
+  const announced=await api.collectSnapshot(get({[SRC.national]:list}),legacy,evening);
+  assert.ok(api.publicationDecision(legacy,announced,"2026-12-10").publish);
+  const saved=copy(announced.snapshot);
+  assert.equal(saved.calendarNotice.result,"unchanged");
+  assert.equal(saved.calendarNotice.previousEffective,"2026-11-27");
+  assert.equal(saved.records[0].date,"2026-11-27");
+  assert.equal(saved.nextWindow,"2026-12-10");
+  const before=api.viewData(copy(saved),midnight-1,false);
+  assert.equal(before.date,"2026-11-27");
+  assert.equal(before.current.p92.delta,-0.35);
+  assert.equal(before.next,"2026-12-10");
+
+  function assertRollover(snapshot){
+    const view=api.viewData(copy(snapshot),midnight,false);
+    assert.equal(view.date,"2026-12-11");
+    assert.equal(view.stale,false);
+    assert.equal(view.next,"2026-12-24");
+    assert.deepEqual(view.current.p92,{price:8.04,delta:0});
+    assert.deepEqual(view.current.p95,{price:8.71,delta:0});
+    assert.deepEqual(view.current.p98,{price:10.71,delta:null,oldDate:"2026-11-27"});
+    assert.equal(view.history.filter(row=>row.date==="2026-12-11").length,1);
+  }
+  assertRollover(saved);
+  for(const [a,b] of [[legacy,saved],[saved,legacy],[null,saved],[saved,null]]){
+    const stored=api.mergeSnapshots(copy(a),copy(b),"2026-12-10");
+    assert.equal(stored.records[0].date,"2026-11-27");
+    const merged=api.mergeSnapshots(copy(stored),legacy,"2026-12-11");
+    assert.equal(merged.records[0].date,"2026-12-11");
+    assert.equal(merged.nextWindow,"2026-12-24");
+    assertRollover(merged);
+  }
+  const rolled=await api.collectSnapshot(get({}),copy(saved),midnight);
+  assert.equal(rolled.diagnostics.stale,false);
+  assert.equal(rolled.snapshot.records[0].date,"2026-12-11");
+  assert.equal(rolled.snapshot.records[0].p98,null);
+  assertRollover(rolled.snapshot);
+  assert.equal(api.publicationDecision(saved,rolled,"2026-12-11").publish,true);
+  for(const change of [{p92:8.05},{p98:10.71,p98Date:"2026-12-11",p98Source:"未核验"}]){
+    const tampered=copy(rolled);
+    Object.assign(tampered.snapshot.records[0],change);
+    assert.equal(api.publicationDecision(saved,tampered,"2026-12-11").publish,false);
+  }
+  const repeated=await api.collectSnapshot(get({}),copy(rolled.snapshot),midnight+60000);
+  assert.deepEqual(repeated.snapshot,rolled.snapshot);
+  // A known no-change decision covers only one window.
+  assert.equal(api.viewData(copy(rolled.snapshot),at("2026-12-25T00:00:00"),false).stale,true);
+
+  const detailOnly=await api.collectSnapshot(get({[SRC.national]:link,[url]:detail}),SEED,evening);
+  assertRollover(detailOnly.snapshot);
+  const migrated=await api.collectSnapshot(get({[url]:detail}),legacy,midnight);
+  assertRollover(migrated.snapshot);
+  const with98=await api.collectSnapshot(get({[SRC.sou]:souHTML("2026-12-11",25,12)}),copy(saved),midnight);
+  assert.equal(with98.snapshot.records[0].p98Date,"2026-12-11");
+  assert.deepEqual(api.viewData(with98.snapshot,midnight,true).current.p98,{price:10.71,delta:0});
+  const corrected98=await api.collectSnapshot(get({[SRC.sou]:souHTML("2026-12-11",25,12).replace("10.71","10.81")}),with98.snapshot,midnight);
+  assert.equal(api.mergeSnapshots(with98.snapshot,corrected98.snapshot,"2026-12-11").records[0].p98,10.81);
+  const imageOnly="<h2>广东省汽、柴油最高销售价格表</h2>2026年12月10日24时起执行 见图";
+  assert.equal(api.official(imageOnly+fixture.gov,SRC.mirror,2,"2026-12-11").date,"2026-11-27");
+  const realTable=await api.collectSnapshot(get({[SRC.mirror]:future}),with98.snapshot,midnight);
+  for(const [a,b] of [[realTable.snapshot,with98.snapshot],[with98.snapshot,realTable.snapshot]]){
+    const corrected=api.mergeSnapshots(a,b,"2026-12-11");
+    assert.equal(corrected.records[0].p92,8.20);
+    assert.equal(corrected.records[0].p98,null);
+  }
+  const missingRound=await api.collectSnapshot(get({[SRC.national]:nlink("2027-01-08")+nlink("2026-12-24")}),with98.snapshot,at("2027-01-08T17:00:00"));
+  assert.equal(missingRound.snapshot.pendingCycle,"2026-12-25");
+  assert.equal(missingRound.diagnostics.stale,true);
+  const wrongPair=await api.collectSnapshot(get({[SRC.sou]:souHTML("2026-12-11",25,12).replace("8.04","8.18")}),copy(saved),midnight);
+  assertRollover(wrongPair.snapshot);
+
+  // A v3 calendar link alone, a gap, a rank-1 prior, or an actual adjustment
+  // cannot be promoted to a verified no-change decision.
+  assert.equal(api.viewData(legacy,midnight,false).stale,true);
+  const rank1={...SEED,records:[{...SEED.records[0],rank:1},SEED.records[1]]};
+  const missing={...SEED,records:SEED.records.slice(1)};
+  const raised=nlink("2026-12-10","国内成品油价格上调");
+  const revoked=await api.collectSnapshot(get({[SRC.national]:raised+fixture.national}),with98.snapshot,midnight);
+  assert.equal(revoked.snapshot.records[0].date,"2026-11-27");
+  assert.equal(revoked.diagnostics.stale,true);
+  assert.equal(revoked.snapshot.calendarNotice.result,"adjusted");
+  for(const [label,prior,html,body] of [
+    ["missing prior row",missing,list],
+    ["unverified prior",rank1,list],
+    ["different preceding window",SEED,link+nlink("2026-11-12")],
+    ["wrong detail date",SEED,link,detail.replace("11月26日","11月12日")],
+    ["wrong detail title",SEED,link,detail.replace("12月10日","12月24日")],
+    ["conflicting detail",SEED,link,detail.replace("本次汽、柴油价格不作调整","本次汽、柴油价格下调")],
+    ["unconfirmed headline",SEED,nlink("2026-12-10","预计国内成品油价格不作调整")+fixture.national],
+    ["price increase",SEED,raised+fixture.national],
+    ["same-day conflicting results",SEED,link+raised+fixture.national],
+    ["reverse conflicting results",SEED,raised+link+fixture.national],
+    ["price decrease",SEED,nlink("2026-12-10","国内成品油价格下调")+fixture.national]
+  ]){
+    const feeds={[SRC.national]:html};if(body)feeds[url]=body;
+    const result=await api.collectSnapshot(get(feeds),prior,evening);
+    const check=api.viewData(copy(result.snapshot),midnight,false);
+    assert.equal(check.stale,true,label);
+    assert.equal(check.date,prior.records[0].date,label);
+    assert.equal(check.current.p92.delta,null,label);
+  }
+  const pause=await api.collectSnapshot(get({[SRC.national]:nlink("2026-12-10","国内成品油价格暂缓调整")+fixture.national}),SEED,evening);
+  for(const [a,b] of [[pause.snapshot,saved],[saved,pause.snapshot]]){
+    const stopped=api.mergeSnapshots(copy(a),copy(b),"2026-12-10");
+    const check=api.viewData(stopped,midnight,false);
+    assert.equal(check.nextKind,"paused");
+    assert.equal(check.date,"2026-11-27");
+  }
+}
+
+// End-to-end v3 storage replay on a later synthetic window. This also checks
+// that a phone with no post-midnight network cannot rely on the bundled seed.
+{
+  const eve=at("2027-01-08T19:00:00"), midnight=at("2027-01-09T00:00:00");
+  const html=nlink("2027-01-08","国内成品油价格不作调整")+nlink("2026-12-24");
+  const old=base();
+  old.records[0]={...old.records[0],p92:8.23,p95:8.95};
+  const prepared=await api.collectSnapshot(get({[SRC.national]:html}),old,eve);
+  kv.clear();calls.length=0;
+  const client=mock("systemMedium",true);
+  client.http.get=async url=>{
+    if(url.startsWith(SRC.json))return {status:200,text:async()=>JSON.stringify(prepared.snapshot)};
+    throw Error("offline");
+  };
+  const initial=await api.oilData(client,eve);
+  assert.equal(initial.date,"2026-12-25");
+  const lastNight=new Map(kv);
+  const data=await api.oilData(mock("systemMedium",false),midnight);
+  assert.equal(data.date,"2027-01-09");
+  assert.equal(data.stale,false);
+  assert.deepEqual(data.current.p92,{price:8.23,delta:0});
+  assert.deepEqual(data.current.p95,{price:8.95,delta:0});
+  assert.equal(data.next,"2027-01-22");
+  assert.equal(JSON.parse(kv.get("DailyOilPrice.v3")).records[0].date,"2027-01-09");
+  // A last-minute attempt before midnight must not block a new-period quote.
+  kv.clear();for(const [key,value] of lastNight)kv.set(key,value);
+  kv.set("DailyOilPrice.v3.lastAttempt",String(midnight-1000));
+  client.http.get=async url=>{
+    if(url.startsWith(SRC.json))return {status:200,text:async()=>JSON.stringify(prepared.snapshot)};
+    if(url===SRC.sou)return {status:200,text:async()=>souHTML("2027-01-09",23).replace("8.04 8.71 10.71","8.23 8.95 10.95")};
+    throw Error("offline");
+  };
+  const online=await api.oilData(client,midnight);
+  assert.equal(online.current.p98.price,10.95);
+  assert.equal(online.current.p98.oldDate,undefined);
+}
+
 for(const d of ["2027-01-01","2027-02-05","2027-02-13","2027-04-05","2027-05-03","2027-06-09","2027-09-15","2027-10-07"])assert.equal(api.workingDay(d),false,d);
 for(const d of ["2027-01-31","2027-02-14","2027-05-08","2027-09-26","2027-10-09"])assert.equal(api.workingDay(d),true,d);
 for(const [a,b] of [["2026-12-24","2027-01-08"],["2027-01-08","2027-01-22"],["2027-01-22","2027-02-04"],["2027-02-04","2027-02-25"],["2027-09-24","2027-10-13"],["2027-04-23","2027-05-11"]])assert.equal(api.rollWindow(a),b,a);
@@ -174,4 +345,4 @@ for(const widgetFamily of ["systemSmall","systemMedium","systemLarge"]){
   const near=await api.render(ctx,at("2027-01-08T23:59:00"));
   assert.equal(near.refreshAfter,new Date(at("2027-01-09T00:00:00")).toISOString());
 }
-console.log("Oil price: regression, calendar, official pauses, source failures, holiday discovery, timezone and three widget families passed");
+console.log("Oil price: offline rollover, notice conflicts, independent 98 quotes, calendar, official pauses, source failures, holiday discovery, timezone and three widget families passed");

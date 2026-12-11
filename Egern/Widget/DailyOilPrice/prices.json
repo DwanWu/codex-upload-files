@@ -3,6 +3,17 @@
   "region": "GD",
   "records": [
     {
+      "date": "2026-12-11",
+      "p92": 8.04,
+      "p95": 8.71,
+      "p98": 10.71,
+      "p98Date": "2026-12-11",
+      "p98Source": "搜油价参考",
+      "rank": 3,
+      "source": "国家发展改革委确认本轮不作调整",
+      "url": "https://www.ndrc.gov.cn/xwdt/xwfb/202612/t20261210_1410525.html"
+    },
+    {
       "date": "2026-11-27",
       "p92": 8.04,
       "p95": 8.71,
@@ -124,12 +135,14 @@
       "url": "https://9662.net/guangdong/25259.html"
     }
   ],
-  "nextWindow": "2026-12-10",
+  "nextWindow": "2026-12-24",
   "pendingCycle": null,
   "calendarNotice": {
     "date": "2026-12-10",
     "kind": "cycle",
-    "url": "https://www.ndrc.gov.cn/xwdt/xwfb/202612/t20261210_1410525.html"
+    "url": "https://www.ndrc.gov.cn/xwdt/xwfb/202612/t20261210_1410525.html",
+    "result": "unchanged",
+    "previousEffective": "2026-11-27"
   },
   "calendarHint": null,
   "holidayYears": {}
