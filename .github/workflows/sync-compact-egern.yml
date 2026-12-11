@@ -1,0 +1,51 @@
+name: Sync compact Egern rules
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/compact-egern-domains.json'
+      - 'scripts/sync_compact_egern.py'
+      - 'scripts/sync_egern.py'
+      - 'Egern/Rules/google.yaml'
+      - '.github/workflows/sync-compact-egern.yml'
+
+permissions:
+  contents: write
+concurrency:
+  group: egern-compact-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install PyYAML==6.0.2
+      - name: Build and publish both compact sets
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            python -B scripts/sync_compact_egern.py
+            git add -- Egern/Rules/Compact/google.yaml Egern/Rules/Compact/other.yaml
+            if git diff --cached --quiet; then exit 0; fi
+            git commit -m 'Sync compact Egern public service ranges'
+            if git push origin HEAD:main; then exit 0; fi
+            sleep 5
+          done
+          exit 1
