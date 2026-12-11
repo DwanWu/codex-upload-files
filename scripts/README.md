@@ -2,7 +2,13 @@
 
 ## 订阅与顺序
 
-现有五个订阅地址不变。建议从上到下使用 ChatGPT、Claude、Google、Apple、Other。Claude 要排在 Google 前，确保 Google Cloud 上的 Claude 网关 `claude.googleapis.com` 先命中 Claude。专属规则排在 Other 前，让共享的 Stripe、Cloudflare CDN 和 LiveKit 子域名优先采用专属策略。Apple 的策略由客户端选择。仓库不含个人配置。
+原有五个订阅地址不变。建议从上到下使用 ChatGPT、Claude、Google、Apple、Other。Claude 要排在 Google 前，确保 Google Cloud 上的 Claude 网关 `claude.googleapis.com` 先命中 Claude。专属规则排在 Other 前，让共享的 Stripe、Cloudflare CDN 和 LiveKit 子域名优先采用专属策略。Apple 的策略由客户端选择。仓库不含个人配置。
+
+### 国内直连精简版
+
+[cn-lite.yaml](https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Rules/cn-lite.yaml) 是单独维护的域名清单，用于替换大规模国内域名表。流量规则用 `rule_set` 指向此地址，策略选 `DIRECT`。DNS 的 `proxy_rule_set` 使用同一地址并选择国内加密 DNS 组。两处均应放在专属服务规则之后、各自的兜底规则之前。保留 GeoIP CN 判断，以便处理未收录的国内地址。此表含 `.cn` 后缀，专属服务中涉及的 `.cn` 域名由前置规则决定。
+
+该清单以人工筛选为主，定时同步其他服务时不覆盖。仅收录明确的域名后缀，公共云服务只列所需主机。客户端按照各自的更新间隔获取当前版本。
 
 ## 生成与验证
 
