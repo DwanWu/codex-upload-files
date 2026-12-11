@@ -9,8 +9,6 @@ domain_set:
 - "cdn.growthbook.io"
 - "cdn.usefathom.com"
 - "claude.googleapis.com"
-- "code.claude.com"
-- "platform.claude.com"
 - "servd-anthropic-website.b-cdn.net"
 
 domain_suffix_set:

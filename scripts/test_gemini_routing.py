@@ -45,15 +45,12 @@ class GeminiRoutingTests(unittest.TestCase):
     def test_existing_owners_cover_converted_hosts_during_partial_sync(self):
         with patch.object(sync, 'fetch', return_value='domain_keyword_set:\n- ' + KEYWORD):
             ai = sync.source('ai', 1)
-            proxy = sync.source('proxy', 1)
         self.assertEqual(sync.pick(ai, sync.google)['domain_set'], set(HOSTS))
-        owners = [self.rules[name] for name in ORDER if name != 'other']
-        for label, proxy_rules, ai_rules in (('ai', sync.empty(), ai), ('proxy', proxy, sync.empty())):
-            with self.subTest(feed=label):
-                other = sync.other(proxy_rules, ai_rules, owners)
-                self.assertNotIn(KEYWORD, other['domain_keyword_set'])
-                self.assertTrue(set(HOSTS).isdisjoint(other['domain_set']))
-                self.assertFalse(any(matches_domain(other, host) for host in HOSTS))
+        owners = [self.rules[name] for name in ('chatgpt','claude','google','apple')]
+        other = sync.other(ai, owners)
+        self.assertNotIn(KEYWORD, other['domain_keyword_set'])
+        self.assertTrue(set(HOSTS).isdisjoint(other['domain_set']))
+        self.assertFalse(any(matches_domain(other, host) for host in HOSTS))
 
     def test_known_gemini_hosts_in_both_orders(self):
         for host in HOSTS:
@@ -78,6 +75,20 @@ class GeminiRoutingTests(unittest.TestCase):
         for host in sorted(hosts):
             with self.subTest(host=host):
                 self.assertEqual(self.matching_groups(host), ['other'])
+
+    def test_gemini_installer_and_enterprise_domains(self):
+        for host in ('geminicli.com','www.geminicli.com','us-docker.pkg.dev',
+                     'us-central1-apt.pkg.dev','us-central1-yum.pkg.dev',
+                     'cloudcode-pa.googleapis.com','businessaicode.eu.rep.googleapis.com',
+                     'aiplatform.us.rep.googleapis.com','notebooklm.cloud.google.com',
+                     'notebook.cloud.google','ai.studio','google.com.hk','youtube.hk',
+                     'antigravity-hub-auto-updater-974169037036.us-central1.run.app',
+                     'antigravity-cli-auto-updater-974169037036.us-central1.run.app'):
+            self.assertEqual(self.matching_groups(host), ['google'], host)
+        for host in ('fakegeminicli.com','geminicli.com.example.org','antigravity.google.example.net',
+                     'unrelated.pkg.dev','notebooklm.google.com.example.org',
+                     'cloudcode-pa.googleapis.com.example.org','us-docker.pkg.dev.example.com'):
+            self.assertEqual(self.matching_groups(host), [], host)
 
     def test_unrelated_other_entries_and_exclusions(self):
         for host in ('payzonaecom.com', 'yclients.ru', 'api64.ipify.org', 'ipv4.icanhazip.com'):

@@ -1,19 +1,30 @@
-# Egern rule maintenance
+# Egern 规则维护
 
-The four workflows run daily at 09:11, 10:41, 11:11 and 12:41 Beijing time (best effort). The final run refreshes all four categories in one commit; each dedicated run also rebuilds Other. Shared concurrency and non-force push retries prevent accidental overwrite.
+## 订阅与顺序
 
-Sources: QuixoticHeart/rule-set (GPL-3.0, https://github.com/QuixoticHeart/rule-set); OpenAI network recommendations https://help.openai.com/en/articles/9247338 and Voice JSON; Anthropic official IP documentation https://platform.claude.com/docs/en/api/ip-addresses; Google goog.json minus cloud.json; FCM. Preserve custom additions in egern-policy.json. Invalid downloads, unexpected formats and substantial rule-count drops abort before publication. Upstream data is not executed.
+现有五个订阅地址不变。建议从上到下使用 ChatGPT、Claude、Google、Apple、Other。Claude 要排在 Google 前，确保 Google Cloud 上的 Claude 网关 `claude.googleapis.com` 先命中 Claude。专属规则排在 Other 前，让共享的 Stripe、Cloudflare CDN 和 LiveKit 子域名优先采用专属策略。Apple 的策略由客户端选择。仓库不含个人配置。
 
-Egern priority: Apple AI / Claude / ChatGPT / Google before Other; broad parent domains, shared infrastructure and partially overlapping IP ranges can still overlap. Apple AI and widgets are unchanged. No list guarantees private or future service endpoints. Run python scripts/sync_egern.py test for offline tests; use all, chatgpt, claude, google or other to refresh.
+## 生成与验证
 
-## 保守等价压缩与官方端点核验（2026-11-27）
+四个定时任务计划于北京时间每天 09:11、10:41、11:11 和 12:41 运行。实际时间由 GitHub 调度。单项同步同时重建 Other，最后一次同步统一检查四类输出。各任务共享并发组，推送使用普通快进并在冲突后重试。输入不完整、关键域名丢失、规则数量异常下降时，任务在发布前停止。
 
-- Apple 保持原规则不变；ChatGPT、Claude、Google、Other 仅压缩集合内已被同一集合父域名覆盖的非固定域名，及完全等价的 IPv4/IPv6 地址并集。保留所有手工固定的域名、关键词、正则、通配符以及 no_resolve: true。每次同步验证地址并集完全一致及域名无覆盖损失。
-- Claude 核心端点依据 https://code.claude.com/docs/en/network-config 和 https://code.claude.com/docs/en/desktop；官方 IP 依据 https://platform.claude.com/docs/en/api/ip-addresses 。Claude Code 的 GitHub、npm、Homebrew、Google Storage、字体及共享 CDN 等依赖保留在 Google/Other，官方可选 Datadog 入口由 Other 明确覆盖，不将共享服务全部划入 Claude。requiredHosts 对实际生成规则作回归检查，不为凑数量而添加重复域名。入站和出站 IP 的已有并集不变（重叠前缀可以合并）；出站范围并不代表客户端专用 API 入口。
-- 保持原订阅 URL、分类和每日调度。推荐 Claude 在 Google 前，专属分类在 Other 前；完整客户端策略顺序需用户自行核查。
+在 `scripts/egern-policy.json` 中维护固定域名和 `requiredHosts` 分组测试。生成器按 DNS 标签边界匹配，保留固定规则的覆盖范围。同组父后缀已覆盖的精确域名和子后缀可以省略。地址合并前后必须覆盖相同的 IP。Apple 规则由独立文件维护。Google 的历史迁移例外只对指定旧文件的 Git 哈希生效。
 
-## Strict DNS boundaries (2026-12-07)
+- ChatGPT 使用 [OpenAI 网络建议](https://help.openai.com/en/articles/9247338) 和 [语音地址清单](https://openai.com/chatgpt-voice.json)。仅匹配 `cdn.openaimerge.com`，避免扩大到所有同后缀域名。每次同步核对语音 IP 并集。
+- Claude 参考 [Claude Code](https://code.claude.com/docs/en/network-config)、[Desktop](https://code.claude.com/docs/en/desktop) 和 [IP 文档](https://platform.claude.com/docs/en/api/ip-addresses)。按章节名读取入站与出站地址，排除退役区段和示例。为兼容原订阅保留两者并集。出站地址供 Anthropic 连接外部服务，不能视为客户端入口。共享依赖如 hCaptcha、GitHub、npm、Plotly 放在 Other，Google Storage 和字体走 Google。
+- Google 使用 [Google 公布的地址](https://www.gstatic.com/ipranges/goog.json) 扣除 [Cloud 地址](https://www.gstatic.com/ipranges/cloud.json)。测试覆盖 [Antigravity](https://antigravity.google/docs/enterprise/)、[安装更新](https://antigravity.google/releases/)、[Gemini CLI](https://geminicli.com/docs/get-started/installation/)、[Code Assist](https://docs.cloud.google.com/gemini/docs/codeassist/set-up-gemini) 和 NotebookLM。安装源只添加所需的三个 pkg.dev 主机。
+- Other 选用本地清单、经过分类和排除的 AI 域名以及 [Telegram 公布的网段](https://core.telegram.org/resources/cidr.txt)。Telegram 地址由本地策略维护。通用代理大表不再导入。禁止无点后缀、非指定网段和外部模式匹配规则。上限为 500 条，超过时停止发布并保留旧版，不按字母顺序截断。未涵盖的网站按客户端后续规则分流，默认直连的配置可能需要另行添加常用网站。
 
-Substring keyword rules are removed. Unknown keyword-only domains follow existing client fallback. Apple AI remains unchanged; Apple exclusions use concrete rules only. Google IPs on successful sync use the official goog.json minus cloud.json. Initial IP sets are unchanged. Run `python -B scripts/sync_egern.py test`, `python -B scripts/test_gemini_routing.py`, and `python -B scripts/test_routing_hardening.py` before publication. NodeVitals remains Other; Claude precedes Google, and Other is last.
+上游 AI、Google、FCM 及 Apple 排除数据来自 [QuixoticHeart/rule-set](https://github.com/QuixoticHeart/rule-set)（GPL-3.0）。仅解析上游数据，不执行其内容。
 
-The first official-only Google IP refresh may remove many third-party/cloud prefixes. The migration exception applies only to the exact audited legacy Google rule blob; the domain-count guard, official IP union verification and subsequent per-family drop guards remain enabled. No other group's count protection changes.
+## 离线检查
+
+使用 Python 3.12 与 PyYAML。在仓库根目录运行以下命令。
+
+```sh
+python -B scripts/sync_egern.py test
+python -B scripts/test_gemini_routing.py
+python -B scripts/test_routing_hardening.py
+```
+
+将首条命令末尾的 `test` 改为 `all`、`chatgpt`、`claude`、`google` 或 `other` 会联网刷新本地规则。发布前再次核对文件差异和测试结果。离线测试不能验证客户端实际出口、账号权限或限流情况。

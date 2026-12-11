@@ -26,6 +26,7 @@ KEYS = ('domain_set','domain_suffix_set','domain_keyword_set','domain_regex_set'
         'domain_wildcard_set','ip_cidr_set','ip_cidr6_set','asn_set','url_regex_set',
         'user_agent_set','geoip_set')
 IPS = ('ip_cidr_set','ip_cidr6_set')
+OTHER_LIMIT = 500
 CACHE = {}
 LABELS = {
  'chatgpt':'OpenAI / ChatGPT / Codex / Sora',
@@ -37,7 +38,7 @@ NOTES = {
  'chatgpt':'OpenAI network recommendations; QuixoticHeart AI; official Voice IP JSON',
  'claude':'Anthropic official inbound/outbound IP documentation (excludes phased-out IPs); QuixoticHeart AI',
  'google':'QuixoticHeart Google, FCM, AI; Google service IP ranges (goog.json minus cloud.json)',
- 'other':'QuixoticHeart proxy and AI; excludes dedicated categories, Apple and Chinese AI; preserves custom entries'
+ 'other':'Curated services + QuixoticHeart AI domains; no general proxy list; Telegram CIDRs from core.telegram.org/resources/cidr.txt'
 }
 
 def fetch(url):
@@ -165,17 +166,57 @@ def voice(text):
     return r
 
 def claude_ip(text):
-    start=re.search(r'^## Inbound IP addresses\s*$',text,re.M|re.I)
-    stop=re.search(r'^###? Phased out IP addresses\s*$',text,re.M|re.I)
-    if not start or not stop or stop.start()<=start.start():
+    """Read only active CIDR rows. Inbound and outbound sections can swap places."""
+    sections = {}
+    direction = None
+    family = None
+    collect = False
+    fenced = False
+    seen_retired = False
+    for line in map(str.strip, text.splitlines()):
+        if line.startswith('```'):
+            if fenced and line != '```':
+                raise ValueError('malformed Anthropic code fence')
+            fenced = not fenced
+            continue
+        heading = re.fullmatch(r'(#{1,6})\s+(.+)', line) if not fenced else None
+        if heading:
+            level = len(heading[1])
+            title = ' '.join(heading[2].lower().split())
+            if level <= 2:
+                direction = None
+            family = None
+            collect = False
+            if level == 2 and title in ('inbound ip addresses', 'outbound ip addresses'):
+                direction = title.split()[0]
+                if direction in sections:
+                    raise ValueError('duplicate Anthropic IP section')
+                sections[direction] = set()
+                collect = True
+            elif level in (2, 3) and title in ('phased out ip addresses', 'phased-out ip addresses'):
+                seen_retired = True
+                direction = None
+            elif direction and level == 3 and title in ('ipv4', 'ipv6'):
+                family = int(title[-1])
+                collect = True
+            continue
+        if not collect or not line:
+            continue
+        # Only address rows belong to the list. Prose also mentions other CIDRs.
+        value = re.sub(r'^[-*]\s+', '', line).removeprefix('`').removesuffix('`')
+        if not fenced and not re.match(r'^(?:[0-9]|[a-fA-F0-9]*:)', value):
+            continue
+        if not re.fullmatch(r'[a-fA-F0-9:.]+/\d+', value):
+            raise ValueError(f'invalid Anthropic CIDR row: {line}')
+        network = ip.ip_network(value)
+        if not network.prefixlen or not network.is_global or (family and network.version != family):
+            raise ValueError(f'unexpected Anthropic CIDR: {value}')
+        sections[direction].add(network)
+    if fenced or not seen_retired or set(sections) != {'inbound', 'outbound'}:
         raise ValueError('Anthropic IP document structure changed')
-    active=text[start.start():stop.start()]
-    if not re.search(r'^## Outbound IP addresses\s*$',active,re.M|re.I):
-        raise ValueError('missing Anthropic outbound section')
-    r=ips(re.findall(r'[0-9a-fA-F:.]+/\d{1,3}',active))
-    if not all(r[k] for k in IPS):
-        raise ValueError('missing Anthropic IP family')
-    return r
+    if {n.version for n in sections['inbound']} != {4, 6} or not any(n.version == 4 for n in sections['outbound']):
+        raise ValueError('missing Anthropic IP family or address list')
+    return ips(sections['inbound'] | sections['outbound'])
 
 def intervals(values,version):
     nets=(ip.ip_network(v) for v in values)
@@ -241,11 +282,16 @@ def china(k,v):
         return any(root(v,r) for r in POLICY['cnDomains'])
     return k=='domain_keyword_set' and v in POLICY['cnKeywords']
 
-def other(proxy,ai,owners):
+def other(ai,owners):
+    """Use local selections and typed AI domains only, never a bulk proxy feed."""
     idx=owner_index(merge(*owners[:4]))
     apple_idx=owner_index(merge(*owners[4:]))
     pinned=pin('other')
-    return pick(merge(proxy,ai,pinned),lambda k,v:
+    # Dynamic patterns, networks and naked TLDs are not accepted from AI feeds.
+    typed = hardening.domain_only(ai)
+    if any('.' not in v for k in hardening.DOMAINS for v in typed[k]):
+        raise ValueError('AI feed contains an unscoped domain')
+    return pick(merge(typed,pinned),lambda k,v:
                 not china(k,v) and not covered(k,v,idx)
                 and (v in pinned[k] or not covered(k,v,apple_idx)))
 
@@ -290,6 +336,36 @@ def domain_match(r, host):
     return hardening.matches(r,host)
 
 
+def validate_other(r):
+    if count(r) > OTHER_LIMIT:
+        raise ValueError(f'Other exceeds {OTHER_LIMIT} rules; review sources before publishing')
+    if any(r[k] for k in KEYS if k not in hardening.DOMAINS + IPS):
+        raise ValueError('Other permits only exact domains, suffixes and approved CIDRs')
+    if any('.' not in v for k in hardening.DOMAINS for v in r[k]):
+        raise ValueError('Other contains an unscoped domain')
+    if r['domain_suffix_set'] & {'amazonaws.com','cloudflare.com','fastly-edge.com',
+                                  'azure.com','api.aws','googleapis.com','apple.com',
+                                  'core.windows.net','cloudfront.net','co.uk','com.cn'}:
+        raise ValueError('Other contains a broad shared service suffix')
+    for host in POLICY['requiredHosts']['apple']:
+        if domain_match(r, host):
+            raise ValueError(f'Other must not capture Apple host {host}')
+    pinned = pin('other')
+    for k, version in zip(IPS,(4,6)):
+        if intervals(r[k],version) != intervals(pinned[k],version):
+            raise ValueError(f'Other contains unapproved {k} ranges')
+
+
+def verify_voice(r, official):
+    """Never enlarge a network just to save rows. Check both address families."""
+    for k, version in zip(IPS, (4, 6)):
+        if intervals(r[k],version) != intervals(official[k],version):
+            raise ValueError(f'ChatGPT {k} differs from OpenAI Voice')
+        if r[k]:
+            size = sum(b-a+1 for a,b in intervals(r[k],version))
+            print('OpenAI Voice verified:', k, len(r[k]), 'CIDRs covering', size, 'addresses')
+
+
 def validate_required(results):
     """Protect official Claude/Claude Code hosts and shared dependency routing."""
     missing = [(name, host) for name, hosts in POLICY['requiredHosts'].items()
@@ -302,12 +378,21 @@ def validate_required(results):
     for host in GEMINI_WEB_HOSTS:
         if not domain_match(results['google'], host) or domain_match(results['other'], host):
             raise ValueError(f'Gemini Web host ownership changed: {host}')
+    validate_other(results['other'])
+    for name in LABELS:
+        published = results[name]
+        pinned = pin(name)
+        for key in hardening.DOMAINS:
+            for value in pinned[key]:
+                # A parent suffix can replace a pin, but an exact name cannot replace a suffix.
+                if value not in published[key] and not suffix_covers(published['domain_suffix_set'], value):
+                    raise ValueError(f'{name}: lost pinned {key}: {value}')
     hardening.validate(results,POLICY)
     print('Required host coverage passed:', sum(map(len, POLICY['requiredHosts'].values())))
 
 def guard(name,r,old):
-    optimized = compact(r, pin(name))
-    previous = compact(old, pin(name))
+    optimized = compact(r)
+    previous = compact(old)
     if count(optimized)<max(5,count(previous)//2):
         raise ValueError(f'{name}: suspicious compacted rule count {count(previous)} -> {count(optimized)}')
     print(f'{name}: equivalence-checked compaction {count(r)} -> {count(optimized)}')
@@ -321,8 +406,8 @@ def legacy_google_snapshot():
 
 def guard_google(r, old, official):
     """Validate official IP source migration separately from unrelated rule-count loss."""
-    optimized = compact(r, pin('google'))
-    previous = compact(old, pin('google'))
+    optimized = compact(r)
+    previous = compact(old)
     migration = legacy_google_snapshot()
     for key, version in zip(IPS, (4,6)):
         if not official[key] or intervals(optimized[key],version)!=intervals(official[key],version):
@@ -395,7 +480,9 @@ def main():
     result={k:old[k] for k in names}
     ai=source('ai',30)
     if target in ('all','chatgpt'):
-        result['chatgpt']=guard('chatgpt',merge(pin('chatgpt'),pick(ai,openai),voice(fetch(VOICE))),old['chatgpt'])
+        official_voice=voice(fetch(VOICE))
+        result['chatgpt']=guard('chatgpt',merge(pin('chatgpt'),pick(ai,openai),official_voice),old['chatgpt'])
+        verify_voice(result['chatgpt'], official_voice)
     if target in ('all','claude'):
         result['claude']=guard('claude',merge(pin('claude'),pick(ai,anthropic),claude_ip(fetch(CLAUDE_IP))),old['claude'])
     if target in ('all','google'):
@@ -405,7 +492,7 @@ def main():
         result['google']['domain_suffix_set'].discard('claude.googleapis.com')
     apple=[source(x,5) for x in ('apple','apple-cn','apple-proxy','apple-tv','apns')]
     owners=[result[x] for x in ('chatgpt','claude','google','apple')]+apple
-    result['other']=guard('other',other(source('proxy',1000),ai,owners),old['other'])
+    result['other']=guard('other',other(ai,owners),old['other'])
     selected=('chatgpt','claude','google','other') if target=='all' else ('other',) if target=='other' else (target,'other')
     # Fully validate all selected outputs before changing any tracked file.
     validate_required(result)

@@ -6,7 +6,134 @@ from unittest.mock import patch
 import routing_hardening as fix
 import sync_egern as sync
 
+CLAUDE_DOC = """## Outbound IP addresses
+### IPv4
+```text wrap
+160.79.104.0/21
+153.61.208.0/20
+```
+## Inbound IP addresses
+### IPv4
+```text wrap
+160.79.104.0/23
+153.61.224.0/22
+```
+A prose example of an unrelated range 1.1.1.1/32 should be ignored.
+### IPv6
+`2607:6bc0::/48`
+## Cloud platforms
+```text
+8.8.8.8/32
+```
+## Phased-out IP addresses
+```text wrap
+34.162.46.92/32
+```
+"""
+
 class RoutingTests(unittest.TestCase):
+    def test_claude_active_address_sections(self):
+        active = sync.ips(['160.79.104.0/21', '153.61.208.0/20', '160.79.104.0/23',
+                           '153.61.224.0/22', '2607:6bc0::/48'])
+        self.assertEqual(sync.claude_ip(CLAUDE_DOC), active)
+        legacy = ('## Inbound IP addresses\n160.79.104.0/23\n153.61.224.0/22\n2607:6bc0::/48\n'
+                  '## Outbound IP addresses\n160.79.104.0/21\n153.61.208.0/20\n'
+                  '### Phased out IP addresses\n34.162.46.92/32\n')
+        self.assertEqual(sync.claude_ip(legacy), active)
+
+    def test_claude_rejects_incomplete_and_invalid_address_lists(self):
+        for old, new in [
+            ('## Outbound IP addresses', '## Other addresses'),
+            ('## Inbound IP addresses', '## Other addresses'),
+            ('## Phased-out IP addresses', '## Other addresses'),
+            ('160.79.104.0/21\n153.61.208.0/20', ''),
+            ('160.79.104.0/23\n153.61.224.0/22', ''),
+            ('2607:6bc0::/48', ''),
+            ('2607:6bc0::/48', '8.8.8.8/32'),
+            ('160.79.104.0/23', '160.79.104.1/23'),
+            ('160.79.104.0/21', 'bad.address/21'),
+            ('153.61.208.0/20', '0.0.0.0/0'),
+            ('153.61.208.0/20', '10.0.0.0/8'),
+            ('## Cloud platforms', '## Inbound IP addresses'),
+            ('34.162.46.92/32\n```', '34.162.46.92/32'),
+        ]:
+            with self.subTest(old=old, new=new), self.assertRaises(ValueError):
+                sync.claude_ip(CLAUDE_DOC.replace(old, new))
+
+    def test_recommended_egern_order(self):
+        # Exercise the recommended client order separately from the generator's ORDER.
+        order = ('chatgpt', 'claude', 'google', 'apple', 'other')
+        rules = {name: sync.read(name) for name in order}
+        for expected, hosts in sync.POLICY['requiredHosts'].items():
+            for host in hosts:
+                first = next((name for name in order if fix.matches(rules[name], host)), None)
+                self.assertEqual(first, expected, host)
+
+    def test_claude_fences_and_unrelated_sections(self):
+        # CIDRs in examples, prose and retired blocks must stay out of the active set.
+        sample = CLAUDE_DOC.replace('## Cloud platforms', '### Examples\n1.1.1.1/32\n## Cloud platforms')
+        self.assertEqual(sync.claude_ip(sample), sync.claude_ip(CLAUDE_DOC))
+        with self.assertRaises(ValueError):
+            sync.claude_ip(CLAUDE_DOC.replace('### IPv6', '### IPv4'))
+        with self.assertRaises(ValueError):
+            sync.claude_ip(CLAUDE_DOC + '\n## Outbound IP addresses\n8.8.8.8/32\n')
+
+    def test_other_limits_and_protected_services(self):
+        other = sync.read('other')
+        sync.validate_other(other)
+        self.assertLessEqual(sync.count(other), sync.OTHER_LIMIT)
+        for host in ('cdn.plot.ly', 'api-m.paypal.com', 'api.braintreegateway.com',
+                     'raw.githubusercontent.com', 'api.github.com', 'api.cloudflare.com',
+                     'cdn.jsdelivr.net', 'api.x.ai', 'api.githubcopilot.com', 't.me'):
+            self.assertTrue(fix.matches(other, host), host)
+        for host in ('apple-relay.cloudflare.com', 'apple-relay.fastly-edge.com',
+                     'cp4.cloudflare.com', 'ai.studio', 'google.com.hk', 'youtube.hk',
+                     'unrelated.studio', 'unrelated.hk', 'unrelated.network',
+                     'drc.gd.gov.cn', 'www.ndrc.gov.cn', 'www.soyoujia.cn',
+                     'api.deepseek.com', 'api.moonshot.cn', 'dashscope.aliyuncs.com'):
+            self.assertFalse(fix.matches(other, host), host)
+        for key, values in (
+            ('domain_suffix_set', ['studio']), ('domain_suffix_set', ['cloudflare.com']),
+            ('domain_set', ['cp4.cloudflare.com']), ('domain_regex_set', ['.*']),
+            ('domain_set', [f'h{i}.example.org' for i in range(sync.OTHER_LIMIT+1)]),
+            ('ip_cidr_set', ['8.8.8.8/32']),
+        ):
+            with self.subTest(key=key, first=values[0]), self.assertRaises(ValueError):
+                sync.validate_other(sync.merge(other, {key: values}))
+
+    def test_other_does_not_ingest_external_patterns_or_ip_ranges(self):
+        owners = [sync.read(n) for n in ('chatgpt', 'claude', 'google', 'apple')]
+        ai = fix.merge({'domain_suffix_set': ['demo-ai.example.org', 'chatgpt.com', 'deepseek.com'],
+                        'domain_regex_set': ['.*'], 'domain_wildcard_set': ['*.example.net'],
+                        'domain_keyword_set': ['ai'], 'ip_cidr_set': ['8.8.8.8/32']})
+        result = sync.compact(sync.other(ai, owners))
+        sync.validate_other(result)
+        self.assertTrue(fix.matches(result, 'api.demo-ai.example.org'))
+        for host in ('chatgpt.com','api.deepseek.com','test.example.net','chair.example.org'):
+            self.assertFalse(fix.matches(result, host))
+        self.assertNotIn('8.8.8.8/32',result['ip_cidr_set'])
+        with self.assertRaises(ValueError):
+            sync.other(fix.merge({'domain_suffix_set':['hk']}), owners)
+
+    def test_voice_compaction_must_preserve_exact_union(self):
+        official = sync.ips(['192.0.2.0/32','192.0.2.1/32','192.0.2.3/32'])
+        sync.verify_voice(sync.compact(official), official)
+        for ranges in (['192.0.2.0/30'], ['192.0.2.0/31']):
+            with self.assertRaises(ValueError):
+                sync.verify_voice(sync.ips(ranges), official)
+
+    def test_pins_allow_only_equivalent_suffix_coverage(self):
+        rules = {name:sync.read(name) for name in fix.ORDER}
+        for name in sync.LABELS:
+            self.assertEqual(sync.compact(rules[name]),rules[name],name)
+        for name in ('chatgpt','claude','google','other'):
+            for key in fix.DOMAINS:
+                for host in sync.pin(name)[key]:
+                    self.assertTrue(fix.covered_domain(rules[name], key, host), (name,host))
+        for host in ('auth.openai.com','ws.chatgpt.com','web-sandbox.oaiusercontent.com',
+                     'api.openai.com', 'cdn.openaimerge.com', 'files.oaiusercontent.com'):
+            self.assertEqual(fix.groups(rules,host)[:1],['chatgpt'],host)
+
     def test_current_snapshot(self):
         rules = {n:sync.read(n) for n in fix.ORDER}
         fix.validate(rules, sync.POLICY)
@@ -55,8 +182,7 @@ class RoutingTests(unittest.TestCase):
         owners=[sync.read(n) for n in ('chatgpt','claude','google','apple')]
         with patch.object(sync,'fetch',return_value='domain_keyword_set:\n- ipify\n- google\n- openai\ndomain_suffix_set:\n- example.com\n- fakeopenai.com\n'):
             a=sync.source('apple',1)
-            q=sync.source('proxy',1)
-        out=sync.other(q,sync.empty(),owners+[a])
+        out=sync.other(sync.empty(),owners+[a])
         for h in fix.NODE_HOSTS:
             self.assertTrue(sync.domain_match(out,h))
         self.assertFalse(out['domain_keyword_set'])
