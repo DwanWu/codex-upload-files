@@ -165,17 +165,56 @@ def voice(text):
     return r
 
 def claude_ip(text):
-    start=re.search(r'^## Inbound IP addresses\s*$',text,re.M|re.I)
-    stop=re.search(r'^###? Phased out IP addresses\s*$',text,re.M|re.I)
-    if not start or not stop or stop.start()<=start.start():
+    sections = {}
+    direction = None
+    family = None
+    collect = False
+    fenced = False
+    seen_retired = False
+    for line in map(str.strip, text.splitlines()):
+        if line.startswith('```'):
+            if fenced and line != '```':
+                raise ValueError('malformed Anthropic code fence')
+            fenced = not fenced
+            continue
+        heading = re.fullmatch(r'(#{1,6})\s+(.+)', line) if not fenced else None
+        if heading:
+            level = len(heading[1])
+            title = heading[2].lower()
+            if level <= 2:
+                direction = None
+            family = None
+            collect = False
+            if level == 2 and title in ('inbound ip addresses', 'outbound ip addresses'):
+                direction = title.split()[0]
+                if direction in sections:
+                    raise ValueError('duplicate Anthropic IP section')
+                sections[direction] = set()
+                collect = True
+            elif level in (2, 3) and title in ('phased out ip addresses', 'phased-out ip addresses'):
+                seen_retired = True
+                direction = None
+            elif direction and level == 3 and title in ('ipv4', 'ipv6'):
+                family = int(title[-1])
+                collect = True
+            continue
+        if not collect or not line:
+            continue
+        # Only address rows belong to the list. Prose also mentions other CIDRs.
+        value = re.sub(r'^[-*]\s+', '', line).removeprefix('`').removesuffix('`')
+        if not fenced and not re.match(r'^(?:[0-9]|[a-fA-F0-9]*:)', value):
+            continue
+        if not re.fullmatch(r'[a-fA-F0-9:.]+/\d+', value):
+            raise ValueError(f'invalid Anthropic CIDR row: {line}')
+        network = ip.ip_network(value)
+        if not network.prefixlen or not network.is_global or (family and network.version != family):
+            raise ValueError(f'unexpected Anthropic CIDR: {value}')
+        sections[direction].add(network)
+    if fenced or not seen_retired or set(sections) != {'inbound', 'outbound'}:
         raise ValueError('Anthropic IP document structure changed')
-    active=text[start.start():stop.start()]
-    if not re.search(r'^## Outbound IP addresses\s*$',active,re.M|re.I):
-        raise ValueError('missing Anthropic outbound section')
-    r=ips(re.findall(r'[0-9a-fA-F:.]+/\d{1,3}',active))
-    if not all(r[k] for k in IPS):
-        raise ValueError('missing Anthropic IP family')
-    return r
+    if {n.version for n in sections['inbound']} != {4, 6} or not any(n.version == 4 for n in sections['outbound']):
+        raise ValueError('missing Anthropic IP family or address list')
+    return ips(sections['inbound'] | sections['outbound'])
 
 def intervals(values,version):
     nets=(ip.ip_network(v) for v in values)

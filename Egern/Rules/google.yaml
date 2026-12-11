@@ -261,6 +261,7 @@ domain_suffix_set:
 - "gcr.io"
 - "gemini.google"
 - "gemini.google.com"
+- "geminicli.com"
 - "gemma.ai"
 - "generativeai.google"
 - "generativelanguage.googleapis.com"
