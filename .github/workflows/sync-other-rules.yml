@@ -12,7 +12,7 @@ on:
       - 'scripts/routing_hardening.py'
       - 'scripts/test_routing_hardening.py'
       - 'scripts/test_gemini_routing.py'
-      - '.github/workflows/sync-chatgpt-voice.yml'
+      - '.github/workflows/sync-chatgpt-rules.yml'
       - '.github/workflows/sync-claude-rules.yml'
       - '.github/workflows/sync-google-rules.yml'
       - '.github/workflows/sync-other-rules.yml'

@@ -233,5 +233,79 @@ class RoutingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sync.guard_google(candidate,old,official)
 
+
+    def test_current_direct_rules_and_required_hosts(self):
+        # Match the current rule-set order: dedicated services, China, Other,
+        # Apple China. Both domestic sets use DIRECT in the client profile.
+        order = ('chatgpt', 'claude', 'google', 'apple', 'china', 'other', 'apple.cn')
+        rules = {name: sync.read(name) for name in order}
+        def first(host):
+            return next((name for name in order if fix.matches(rules[name], host)), None)
+        for name, hosts in sync.POLICY['requiredHosts'].items():
+            for host in hosts:
+                with self.subTest(host=host, expected=name):
+                    self.assertEqual(first(host), name)
+        cases = {
+            'china': ('stardesk.net', 'api.stardesk.net', 'stardesk-fe.fp.guinfra.com',
+                      'controlplane.tailscale.com', 'log.tailscale.com', 'derp1.tailscale.com',
+                      'derp7e.tailscale.com', 'derp1-all.tailscale.com', 'baidu.com',
+                      'api.smoot.apple.cn'),
+            'other': ('tailscale.com', 'www.tailscale.com', 'login.tailscale.com',
+                      'console.tailscale.com', 'api.tailscale.com', 'api.ipify.org',
+                      'api-m.paypal.com', 'foo.ts.net'),
+            'apple.cn': ('apps.apple.com', 'swcdn.apple.com'),
+            'apple': ('guzzoni.apple.com',),
+            'chatgpt': ('chatgpt.com',),
+            'claude': ('claude.googleapis.com',),
+            'google': ('geminiweb-pa.clients.google.com',),
+            None: ('notstardesk.net', 'stardesk.net.example.org', 'foo.guinfra.com',
+                   'derp1.tailscale.com.example.org'),
+        }
+        for name, hosts in cases.items():
+            for host in hosts:
+                with self.subTest(host=host, expected=name):
+                    self.assertEqual(first(host), name)
+
+    def test_apple_direct_mirror_is_valid_and_rejects_bad_updates(self):
+        import sync_apple_direct as mirror
+        current = mirror.DEST.read_text(encoding='utf-8')
+        self.assertTrue(current.startswith(mirror.HEADER))
+        raw = current.removeprefix(mirror.HEADER)
+        self.assertEqual(mirror.candidate(raw, current), current)
+        with self.assertRaises(ValueError):
+            mirror.candidate('domain_set:\n- apps.apple.com\n', current)
+        with self.assertRaises(ValueError):
+            mirror.candidate(raw + '\nip_cidr_set:\n- 1.1.1.1/32\n', current)
+
+    def test_published_subscription_dependencies(self):
+        from urllib.parse import urlsplit
+        import yaml
+        root = sync.ROOT
+        for name in ('chatgpt', 'claude', 'google', 'apple', 'china', 'other', 'apple.cn'):
+            self.assertTrue((sync.RULES / (name + '.yaml')).is_file())
+        self.assertFalse((sync.RULES / 'cn-lite.yaml').exists())
+        self.assertFalse((root / 'Egern/Widget/NodePurity').exists())
+        base = 'https://raw.githubusercontent.com/DwanWu/codex-upload-files/'
+        widgets = {'AIHotNews': '智能热搜', 'DailyHuangli': '每日黄历',
+                   'DailyOilPrice': '广东油价', 'NodeVitals': '节点体检'}
+        for key, name in widgets.items():
+            with self.subTest(widget=name):
+                rel = 'Egern/Widget/' + key + '/'
+                module = yaml.safe_load((root / (rel + key + '.yaml')).read_text(encoding='utf-8'))
+                self.assertEqual(module['name'], name)
+                self.assertEqual(module.get('description'), '')
+                scripts = [entry['generic'] for entry in module['scriptings']]
+                self.assertEqual(len(scripts), 1)
+                for entry in module['widgets']:
+                    self.assertEqual(entry['name'], name)
+                    self.assertEqual(entry['script_name'], scripts[0]['name'])
+                url = scripts[0]['script_url']
+                self.assertTrue(url.startswith(base))
+                path = urlsplit(url).path
+                self.assertIn(path, ('/DwanWu/codex-upload-files/main/' + rel + key + '.js',
+                                     '/DwanWu/codex-upload-files/refs/heads/main/' + rel + key + '.js'))
+                self.assertTrue((root / (rel + key + '.js')).is_file())
+        self.assertTrue((root / 'Egern/Widget/DailyOilPrice/prices.json').is_file())
+
 if __name__=='__main__':
     unittest.main(verbosity=2)

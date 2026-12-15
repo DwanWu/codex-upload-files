@@ -1,14 +1,13 @@
-name: Test Egern widgets
+name: Test Egern subscriptions and widgets
 on:
   push:
     branches: [main]
     paths:
-      - 'Egern/Widget/AIHotNews/**'
-      - 'Egern/Widget/DailyHuangli/**'
-      - 'Egern/Widget/NodeVitals/**'
-      - 'scripts/test_egern_widgets.mjs'
-      - 'scripts/test_nodevitals_country.mjs'
-      - 'scripts/test_nodevitals_timeout.mjs'
+      - 'Egern/Rules/**'
+      - 'Egern/Widget/**'
+      - 'scripts/*.py'
+      - 'scripts/*.mjs'
+      - 'scripts/egern-policy.json'
       - '.github/workflows/test-egern-widgets.yml'
   workflow_dispatch:
 permissions:
@@ -16,9 +15,16 @@ permissions:
 jobs:
   regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install PyYAML==6.0.2
+      - run: python -B scripts/sync_egern.py test
+      - run: python -B scripts/test_gemini_routing.py
+      - run: python -B scripts/test_routing_hardening.py
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24'
@@ -26,3 +32,4 @@ jobs:
       - run: node scripts/test_egern_widgets.mjs
       - run: node scripts/test_nodevitals_country.mjs
       - run: node scripts/test_nodevitals_timeout.mjs
+      - run: node scripts/test_oil_price.mjs

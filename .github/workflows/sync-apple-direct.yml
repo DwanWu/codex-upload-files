@@ -40,6 +40,7 @@ jobs:
             git fetch origin main
             git reset --hard origin/main
             python -B scripts/sync_apple_direct.py
+            python -B scripts/test_routing_hardening.py
             git add -- Egern/Rules/apple.cn.yaml
             if git diff --cached --quiet; then
               echo 'No changes.'
