@@ -1,11 +1,15 @@
 # Egern 国内直连精简版
 # 只含域名。流量规则使用 DIRECT，DNS 转发规则使用国内加密解析组。
-# 放在专属服务规则之后、GeoIP 与默认规则之前。仅以精确主机匹配共享云服务。
+# 放在 ChatGPT、Claude、Google、Apple 专属规则之后、Other 之前（流量与 DNS 同序）。
+# 另收录用户明确允许直连的远程连接服务；Tailscale 官网、登录和控制台仍由 Other 处理。仅以精确主机匹配共享云服务。
 # 人工维护。域名归类参考 https://github.com/QuixoticHeart/rule-set
 no_resolve: true
 
 domain_set:
 - "dashscope.aliyuncs.com"
+- "controlplane.tailscale.com"
+- "log.tailscale.com"
+- "stardesk-fe.fp.guinfra.com"
 
 domain_suffix_set:
 # 公共服务、教育与资讯
@@ -307,6 +311,7 @@ domain_suffix_set:
 - "yuque.com"
 
 # 设备与软件服务
+- "stardesk.net"
 - "dbank.com"
 - "dbankcdn.com"
 - "dbankcloud.com"
@@ -351,3 +356,7 @@ domain_suffix_set:
 - "oschina.net"
 - "runoob.com"
 - "segmentfault.com"
+
+# Tailscale 官方 DERP 中继主机；不匹配官网登录或管理控制台。
+domain_regex_set:
+- '(?i)^derp[0-9]+[a-z]*(?:-all)?\.tailscale\.com\.?$'
