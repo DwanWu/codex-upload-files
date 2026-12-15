@@ -1,0 +1,52 @@
+name: Sync Apple China direct rules
+
+on:
+  schedule:
+    - cron: '51 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/sync_apple_direct.py'
+      - '.github/workflows/sync-apple-direct.yml'
+
+permissions:
+  contents: write
+concurrency:
+  group: egern-main-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install parser
+        run: python -m pip install PyYAML==6.0.2
+      - name: Validate and update Apple China mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            python -B scripts/sync_apple_direct.py
+            git add -- Egern/Rules/apple.cn.yaml
+            if git diff --cached --quiet; then
+              echo 'No changes.'
+              exit 0
+            fi
+            git commit -m 'Sync Apple China direct rules'
+            if git push origin HEAD:main; then exit 0; fi
+            sleep 5
+          done
+          exit 1

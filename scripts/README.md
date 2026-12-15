@@ -6,9 +6,13 @@
 
 ### 国内直连精简版
 
-[cn-lite.yaml](https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Rules/cn-lite.yaml) 是单独维护的域名清单，用于替换大规模国内域名表。流量规则用 `rule_set` 指向此地址，策略选 `DIRECT`。DNS 的 `proxy_rule_set` 使用同一地址并选择国内加密 DNS 组。两处均应放在专属服务规则之后、各自的兜底规则之前。保留 GeoIP CN 判断，以便处理未收录的国内地址。此表含 `.cn` 后缀，专属服务中涉及的 `.cn` 域名由前置规则决定。
+[china.yaml](https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Rules/china.yaml) 是单独维护的域名清单，用于替换大规模国内域名表。流量规则用 `rule_set` 指向此地址，策略选 `DIRECT`。DNS 的 `proxy_rule_set` 使用同一地址并选择国内加密 DNS 组。两处均应放在 ChatGPT、Claude、Google、Apple 专属规则之后、Other 之前。保留 GeoIP CN 判断，以便处理未收录的国内地址。此表含 `.cn` 后缀，专属服务中涉及的 `.cn` 域名由前置规则决定。
 
 该清单以人工筛选为主，定时同步其他服务时不覆盖。仅收录明确的域名后缀，公共云服务只列所需主机。客户端按照各自的更新间隔获取当前版本。
+
+### Apple 国内直连
+
+[apple.cn.yaml](https://raw.githubusercontent.com/DwanWu/codex-upload-files/main/Egern/Rules/apple.cn.yaml) 为 QuixoticHeart/rule-set 的 Apple 国内规则镜像，原有规则条目保持不变。流量使用 DIRECT，DNS 使用国内加密 DNS 组，保持原 Apple 国内规则的优先级。独立任务每天北京时间12:51检查上游，仅在校验通过后更新该文件；失败保留上一版本。`apple.yaml` 为独立的 Apple 智能服务规则，不受影响。上游采用 GPL-3.0，许可证见 `licenses/QuixoticHeart-GPL-3.0.txt`。
 
 ## 生成与验证
 
