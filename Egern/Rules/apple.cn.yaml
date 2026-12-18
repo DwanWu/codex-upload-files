@@ -3,7 +3,6 @@
 # License: GPL-3.0; see licenses/QuixoticHeart-GPL-3.0.txt
 # 自动同步；不与 apple.yaml 智能服务规则合并。
 domain_set:
-- 7h15.rul353t.1s.m4d3.by.sukk4w.skk.moe
 - api.smoot.apple.cn
 - appleintelligencefeedback.care.apple.com
 domain_suffix_set:
