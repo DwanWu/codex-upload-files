@@ -3,6 +3,17 @@
   "region": "GD",
   "records": [
     {
+      "date": "2026-12-25",
+      "p92": 7.82,
+      "p95": 8.47,
+      "p98": 10.47,
+      "p98Date": "2026-12-25",
+      "p98Source": "QQDay参考",
+      "rank": 3,
+      "source": "广东省发展改革委",
+      "url": "https://drc.gd.gov.cn/ywgg/content/post_5009413.html"
+    },
+    {
       "date": "2026-12-11",
       "p92": 8.04,
       "p95": 8.71,
@@ -135,7 +146,7 @@
       "url": "https://9662.net/guangdong/25259.html"
     }
   ],
-  "nextWindow": "2026-12-24",
+  "nextWindow": "2027-01-08",
   "pendingCycle": null,
   "calendarNotice": {
     "date": "2026-12-24",
