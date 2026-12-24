@@ -138,11 +138,10 @@
   "nextWindow": "2026-12-24",
   "pendingCycle": null,
   "calendarNotice": {
-    "date": "2026-12-10",
+    "date": "2026-12-24",
     "kind": "cycle",
-    "url": "https://www.ndrc.gov.cn/xwdt/xwfb/202612/t20261210_1410525.html",
-    "result": "unchanged",
-    "previousEffective": "2026-11-27"
+    "url": "https://www.ndrc.gov.cn/xwdt/xwfb/202612/t20261224_1410806.html",
+    "result": "adjusted"
   },
   "calendarHint": null,
   "holidayYears": {}
