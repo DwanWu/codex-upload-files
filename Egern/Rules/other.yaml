@@ -177,6 +177,7 @@ domain_suffix_set:
 - "githubusercontent.com"
 - "gitlab.com"
 - "gitlab.io"
+- "google.ai"
 - "grazie.ai"
 - "grazie.aws.intellij.net"
 - "grok.com"
